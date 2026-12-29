@@ -43,6 +43,12 @@ import type { Rng } from './rng'
 
 export interface Choice {
   label: string
+  /** Shown instead of `label` when the wording depends on this life (say, a real college's name). */
+  text?: (s: GameState) => string
+  /** Hidden from the player when it doesn't apply. The choice keeps its index. */
+  hidden?: (s: GameState) => boolean
+  /** Listed before the other choices. */
+  top?: boolean
   resolve: (s: GameState, rng: Rng) => Outcome
 }
 

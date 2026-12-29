@@ -176,6 +176,8 @@ export interface Education {
   tuitionPlan?: TuitionPlan
   /** The kind of college you go to (or went to). Missing in older saves, which count as a state school. */
   college?: CollegeTier
+  /** The college's real name, like "Stanford University". Missing in older saves. */
+  school?: string
   /** 0-100: how well liked you are at school. */
   popularity?: number
   clubs?: Club[]

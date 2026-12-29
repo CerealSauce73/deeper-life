@@ -141,7 +141,7 @@ export function chessWorldEvents(s: GameState, w: SportsWorld, rng: Rng) {
       ['Stanford University', 2300],
       ['Columbia University', 2280],
     ]
-    const ath = s.athlete?.sport === 'chess' && s.athlete.youth?.college && s.education.stage === 'university' ? s.athlete.youth.college.name : undefined
+    const ath = s.athlete?.sport === 'chess' && s.athlete.youth?.college && (s.education.stage === 'university' || s.education.stage === 'grad_school') ? s.athlete.youth.college.name : undefined
     const kidSchools = (s.youth?.kids ?? []).filter((k) => k.sport === 'chess' && k.stage === 'college' && k.y.college).map((k) => k.y.college!.name)
     const field = programs.map(([name, r]) => ({ name, rating: r + (name === ath ? 60 : 0) + (kidSchools.includes(name) ? 60 : 0) + rng.int(-60, 60), age: 20 }))
     field.sort((x, y) => y.rating - x.rating)

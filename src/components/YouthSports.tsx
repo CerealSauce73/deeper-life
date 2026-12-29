@@ -33,6 +33,7 @@ import {
   coachCost,
   kidRatings,
   chessTeamProblem,
+  mySchool,
   commitProblem,
 } from '../game/youth'
 import { ratingText, worldRank } from '../game/chess'
@@ -99,11 +100,11 @@ function ChessCollege(props: ScreenProps) {
   const { game } = props
   const a = game.athlete
   const y = a?.youth
-  if (!a || a.sport !== 'chess' || a.stage === 'retired' || game.education.degrees.includes('bachelor')) return null
-  const enrolled = game.education.stage === 'university'
+  if (!a || a.sport !== 'chess' || a.stage === 'retired') return null
+  const enrolled = game.education.stage === 'university' || game.education.stage === 'grad_school'
+  const graduated = game.education.degrees.includes('bachelor') && !enrolled
   const joinWhy = chessTeamProblem(game)
-  const offers = y?.offers ?? []
-  if (!enrolled && !offers.length && !y?.college) return null
+  const offers = graduated ? [] : (y?.offers ?? [])
   return (
     <div className="info-card span-2">
       <h4>College chess</h4>
@@ -117,6 +118,10 @@ function ChessCollege(props: ScreenProps) {
           </>
         ) : enrolled ? (
           'You’re not on a college team yet. Pros can play college chess: Saint Louis, Webster and UTRGV are full of grandmasters.'
+        ) : graduated ? (
+          'You’ve finished college. Grad students can play college chess too: start a master’s or other grad program on the School tab.'
+        ) : !offers.length ? (
+          'Enroll at a university on the School tab to play college chess. Programs offer scholarships to players rated 1900 and up, from age 15.'
         ) : (
           'Programs that want you. Sign one after high school, or commit now.'
         )}
@@ -124,7 +129,7 @@ function ChessCollege(props: ScreenProps) {
       {enrolled && !y?.college && (
         <div className="button-wrap">
           <Btn {...props} action={{ type: 'youth_chess_team' }} disabled={!!joinWhy} title={joinWhy ?? undefined}>
-            Join {game.education.school ?? 'your university'}'s chess team
+            Join {mySchool(game)}'s chess team
           </Btn>
         </div>
       )}

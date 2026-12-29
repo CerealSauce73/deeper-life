@@ -5,7 +5,7 @@ import type { Rng } from './rng'
 import { trainSkill } from './showbiz'
 import { askParents, mustAsk } from './parents'
 import type { Club, CollegeTier, Degree, GameState, GradProgram, Major, Outcome, SchoolStage, TuitionPlan } from './types'
-import { schoolFor } from './schoolnames'
+import { schoolFor, stableSchool } from './schoolnames'
 import { addLog, aOrAn, clamp, createPerson, fmtMoney, newId, people, spouseOrPartner } from './util'
 
 export const MAJORS: Record<Major, string> = {
@@ -93,7 +93,7 @@ export const COLLEGES: Record<CollegeTier, { label: string; years: number; tuiti
 export const studyingPartTime = (s: GameState) => (s.education.stage === 'university' && collegeOf(s) === 'online') || (s.education.stage === 'grad_school' && s.education.gradProgram === 'masters')
 export const collegeOf = (s: GameState): CollegeTier => s.education.college ?? 'state'
 /** The name of the college you go to (or went to): the real name when the save has one. */
-export const collegeName = (s: GameState) => s.education.school ?? COLLEGES[collegeOf(s)].label
+export const collegeName = (s: GameState) => s.education.school ?? (s.education.stage === 'university' ? stableSchool(s, collegeOf(s)) : COLLEGES[collegeOf(s)].label)
 /** A chess player who turned pro still plays for their university: real college teams are full of titled pros. */
 export const chessPro = (s: GameState) => s.athlete?.sport === 'chess' && s.athlete.stage === 'pro'
 /** Tuition for the college you're at (or applying to). */

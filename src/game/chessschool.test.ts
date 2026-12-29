@@ -78,4 +78,27 @@ describe('chess scholarships', () => {
     chessCollegeYear(s, new Rng(2), 50)
     expect(s.athlete!.youth!.offers ?? []).toHaveLength(0)
   })
+
+  it('an older save with no school name can join, and hears from programs right away', () => {
+    const s = chessPro(13, 90)
+    s.character.age = 20
+    s.education.degrees.push('high_school')
+    s.education.stage = 'university'
+    s.education.college = 'state'
+    joinChessTeam(s, new Rng(1))!.apply!(s)
+    expect(s.education.school).toBeTruthy()
+    expect(s.athlete!.youth!.college!.name).toBe(s.education.school)
+    expect((s.athlete!.youth!.offers ?? []).length).toBeGreaterThan(0)
+  })
+
+  it('grad students can play college chess', () => {
+    const s = chessPro(15, 88)
+    s.character.age = 23
+    s.education.degrees.push('high_school', 'bachelor')
+    s.education.stage = 'grad_school'
+    s.education.school = 'Webster University'
+    joinChessTeam(s, new Rng(1))!.apply!(s)
+    expect(s.athlete!.youth!.college!.tier).toBe('blue')
+    expect(chessCollegeYear(s, new Rng(2), 70).line?.level).toBe('college')
+  })
 })

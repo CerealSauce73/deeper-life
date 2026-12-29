@@ -9,7 +9,6 @@ import { LOCATIONS, askingRent, propertyTitle } from './realestate'
 import { collegeName, FIELDS, MAJORS, applyToUniversity, collegeOf, parentsWillPay, popularityOf, setTuition, startUniversity, tuitionOf } from './school'
 import type { Business, GameState, Major } from './types'
 import type { Rng } from './rng'
-import { twoSchools } from './schoolnames'
 import { accepted, closeSeason, enroll, enrollLabel, holdOut, waitlisted } from './admissions'
 import { openOffer, offerLabel, recruitOf, signOffer } from './youth'
 import { addLog, aOrAn, clamp, fmtMoney, people, spouseOrPartner } from './util'
@@ -65,9 +64,6 @@ function toInvestor(s: GameState, id: string) {
 }
 const sharkLoan = (s: GameState) => s.loans.find((l) => l.kind === 'shark')
 
-/** You heard back from colleges this year and got in (or onto a waitlist) somewhere. */
-const decided = (s: GameState) => accepted(s).length + waitlisted(s).length > 0
-
 function decisionChoices() {
   return [
     ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({
@@ -75,7 +71,7 @@ function decisionChoices() {
       text: (s: GameState) => enrollLabel(s, i),
       hidden: (s: GameState) => !accepted(s)[i],
       top: true,
-      resolve: (s: GameState, rng: Rng) => enroll(s, rng, accepted(s)[i].school)!,
+      resolve: (s: GameState, rng: Rng) => enroll(s, rng, accepted(s)[i].school, accepted(s)[i].program)!,
     })),
     ...[0, 1].map((i) => ({
       label: `Hold out for waitlist ${i + 1}`,
@@ -96,31 +92,16 @@ export const LIFE_EVENTS: GameEvent[] = [
   {
     id: 'after_high_school',
     scheduledOnly: true,
-    text: () => "You've finished high school. What's next?",
+    text: (s) =>
+      accepted(s).length || waitlisted(s).length || recruitOf(s)
+        ? "You've finished high school. Where are you going?"
+        : "You've finished high school. You didn't apply to college this year: you can start at community college, work, or take a gap year and apply from the School tab.",
     choices: [
       {
-        label: 'Apply to an elite university',
-        text: (s) => (recruitOf(s) ? `Enroll at ${recruitOf(s)} as a recruited ${s.athlete!.sport === 'chess' ? 'chess player' : 'athlete'}` : `Apply to ${twoSchools(s, 'elite')[0]} (elite)`),
-        hidden: (s) => decided(s) && !recruitOf(s),
-        resolve: (s, rng) => applyToUniversity(s, rng, 'elite', recruitOf(s) ? undefined : twoSchools(s, 'elite')[0])!,
-      },
-      {
-        label: 'Apply to another elite university',
-        text: (s) => `Apply to ${twoSchools(s, 'elite')[1]} (elite)`,
-        hidden: (s) => decided(s) || !!recruitOf(s) || twoSchools(s, 'elite')[0] === twoSchools(s, 'elite')[1],
-        resolve: (s, rng) => applyToUniversity(s, rng, 'elite', twoSchools(s, 'elite')[1])!,
-      },
-      {
-        label: 'Apply to a state university',
-        text: (s) => `Apply to ${twoSchools(s, 'state')[0]} (state school)`,
-        hidden: (s) => decided(s) || !!recruitOf(s),
-        resolve: (s, rng) => applyToUniversity(s, rng, 'state', twoSchools(s, 'state')[0])!,
-      },
-      {
-        label: 'Apply to another state university',
-        text: (s) => `Apply to ${twoSchools(s, 'state')[1]} (state school)`,
-        hidden: (s) => decided(s) || !!recruitOf(s) || twoSchools(s, 'state')[0] === twoSchools(s, 'state')[1],
-        resolve: (s, rng) => applyToUniversity(s, rng, 'state', twoSchools(s, 'state')[1])!,
+        label: 'Enroll as a recruit',
+        text: (s) => `Enroll at ${recruitOf(s)} as a recruited ${s.athlete!.sport === 'chess' ? 'chess player' : 'athlete'}`,
+        hidden: (s) => !recruitOf(s),
+        resolve: (s, rng) => applyToUniversity(s, rng, 'elite')!,
       },
       { label: 'Go to community college', resolve: (s, rng) => applyToUniversity(s, rng, 'community')! },
       { label: 'Start working', resolve: () => ({ text: 'You decided to skip college and start working. Check the Work tab for jobs.', tone: 'neutral' }) },
@@ -134,6 +115,15 @@ export const LIFE_EVENTS: GameEvent[] = [
         resolve: (s: GameState, rng: Rng) => signOffer(s, rng, openOffer(s, i)!.school)!,
       })),
       // Where you got in this spring, best first (listed first, kept last so choice 0 is always there).
+      ...decisionChoices(),
+    ],
+  },
+  {
+    id: 'grad_decision',
+    scheduledOnly: true,
+    text: (s) => `Your grad school decisions are in. ${accepted(s).length ? `You got into ${accepted(s).length} program${accepted(s).length === 1 ? '' : 's'}.` : 'You are on a waitlist.'}`,
+    choices: [
+      { label: 'Not this year', text: () => 'Turn them all down for now', resolve: () => ({ text: 'You turned down your grad school offers.', tone: 'neutral', apply: (g) => closeSeason(g) }) },
       ...decisionChoices(),
     ],
   },

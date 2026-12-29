@@ -6,7 +6,9 @@ import { mail } from './inbox'
 import { netWorth } from './money'
 import { cityOf } from './places'
 import type { Rng } from './rng'
-import type { CollegeTier, GameState, Outcome, Relative } from './types'
+import type { CollegeTier, GameState, GradProgram, Outcome, Relative } from './types'
+import { GRAD_PROGRAMS } from './school'
+import { newGradLife } from './gradschool'
 import { COLLEGES as PROGRAMS, commitProblem, signOffer } from './youth'
 import { addLog, clamp, fmtMoney, people } from './util'
 
@@ -36,6 +38,8 @@ export interface Application {
   /** Letter of continued interest, for the waitlist. */
   loci?: boolean
   aid?: Aid
+  /** Graduate school: the program you're applying to. */
+  program?: GradProgram
 }
 
 export interface AppSeason {
@@ -43,6 +47,8 @@ export interface AppSeason {
   age: number
   /** Applying to transfer from the college you're at. */
   transfer?: boolean
+  /** Applying to graduate programs. */
+  grad?: boolean
   list: Application[]
   /** 0-100 essay quality. */
   essay?: number
@@ -206,8 +212,87 @@ export interface Odds {
   notes: string[]
 }
 
+// ---------- Graduate school ----------
+
+/** How a program's admit rate compares with the school's undergrad rate, and its ceiling. */
+const GRAD_RATE: Record<GradProgram, { mult: number; min: number; max: number }> = {
+  law: { mult: 2.6, min: 6, max: 60 },
+  medicine: { mult: 0.9, min: 2, max: 35 },
+  mba: { mult: 3, min: 8, max: 70 },
+  masters: { mult: 5, min: 12, max: 90 },
+  phd: { mult: 2.2, min: 5, max: 50 },
+  dentistry: { mult: 1.6, min: 4, max: 40 },
+  pharmacy: { mult: 4, min: 10, max: 80 },
+  veterinary: { mult: 1.5, min: 4, max: 30 },
+  physical_therapy: { mult: 3, min: 8, max: 50 },
+}
+export const gradRate = (school: string, p: GradProgram) => {
+  const r = GRAD_RATE[p]
+  return Math.max(r.min, Math.min(r.max, infoOf(school).rate * r.mult))
+}
+const EXAM: Record<GradProgram, string> = { law: 'LSAT', medicine: 'MCAT', mba: 'GMAT', masters: 'GRE', phd: 'GRE', dentistry: 'DAT', pharmacy: 'PCAT', veterinary: 'GRE', physical_therapy: 'GRE' }
+export const examFor = (p: GradProgram) => EXAM[p]
+
+/** Undergrad majors a program requires, and whether you have the degree already. */
+export function programProblem(s: GameState, p: GradProgram): string | null {
+  const prog = GRAD_PROGRAMS[p]
+  if (ed(s).degrees.includes(prog.degree)) return 'You already have this degree.'
+  if (prog.majors && !prog.majors.some((m) => (ed(s).majors ?? (ed(s).major ? [ed(s).major!] : [])).includes(m))) return `Needs a ${prog.majors.join(' or ').replace(/_/g, ' ')} major.`
+  return null
+}
+
+function gradOdds(s: GameState, school: string, p: GradProgram, season?: AppSeason): Odds {
+  const inf = infoOf(school)
+  const prog = GRAD_PROGRAMS[p]
+  const rate = gradRate(school, p) / 100
+  const notes: string[] = []
+  const e = ed(s)
+  const basis = e.grades * 0.6 + s.stats.smarts * 0.4
+  const need = prog.minGrades + 25 * (1 - rate) ** 2
+  const z = clampZ((basis - need) / 8)
+  let x = logit(rate) + 0.6 + z
+  if (z >= 0.6) notes.push(`Strong GPA and ${EXAM[p]}`)
+  else if (z <= -1) notes.push(`GPA and ${EXAM[p]} below their usual`)
+  if (e.college === 'elite') {
+    x += 0.4
+    notes.push('Elite undergrad')
+  }
+  x += Math.min(0.45, (e.internships ?? 0) * 0.15)
+  if (p === 'phd' || p === 'masters') {
+    if (s.flags.mentor) {
+      x += 0.5
+      notes.push('Research with a professor')
+    }
+    if (e.honors?.some((h) => h.includes('summa'))) x += 0.3
+  }
+  if (p === 'mba') {
+    const yrs = s.job?.yearsInCareer ?? 0
+    x += yrs ? Math.min(0.6, yrs * 0.15) : -0.4
+    notes.push(yrs ? `${yrs} years of work experience` : 'No work experience')
+  }
+  const essay = season?.essay
+  x += (((essay ?? 35) - 55) / 45) * 0.6 + (season?.help ? ESSAY_HELP[season.help].strategy : 0)
+  if (essay === undefined) notes.push('No personal statement yet')
+  const app = season?.list.find((a) => sameSchool(a.school, school) && a.program === p)
+  if (app?.interview !== undefined) x += (app.interview - 50) / 100
+  if (isLegacy(s, school)) {
+    x += 0.5
+    notes.push('Legacy')
+  }
+  const gift = season?.gifts?.[inf.name] ?? 0
+  if (gift) {
+    x += giftBoost(inf.rate, gift) * 0.6
+    notes.push(`Donor (${fmtMoney(gift)})`)
+  }
+  if (s.renown.fame >= 60) x += 0.3
+  if (s.flags.expelled) x -= 1
+  return { p: Math.max(0.003, Math.min(0.97, sigmoid(x))), notes }
+}
+
 /** Your chance at a school in a round. */
-export function oddsAt(s: GameState, school: string, round: Round = 'rd', season = seasonOf(s)): Odds {
+export function oddsAt(s: GameState, school: string, round: Round = 'rd', season = seasonOf(s), program?: GradProgram): Odds {
+  const prog = program ?? season?.list.find((a) => sameSchool(a.school, school))?.program
+  if (prog) return gradOdds(s, school, prog, season)
   const inf = infoOf(school)
   const notes: string[] = []
   if (inf.rate >= 100) return { p: 1, notes: ['Open admission'] }
@@ -316,8 +401,9 @@ export const chanceLabel = (p: number) => (p >= 0.85 ? 'Safety' : p >= 0.55 ? 'L
 // ---------- Financial aid ----------
 
 /** What a school would charge you after need-based grants, merit money and any athletic scholarship. */
-export function aidAt(s: GameState, school: string): Aid {
+export function aidAt(s: GameState, school: string, program?: GradProgram): Aid {
   const inf = infoOf(school)
+  if (program) return gradAid(s, school, program)
   const sticker = stickerFor(s, inf)
   const y = s.athlete?.youth
   const offer = y?.offers?.find((o) => sameSchool(o.school, school))
@@ -344,6 +430,19 @@ export function aidAt(s: GameState, school: string): Aid {
   return { sticker, grant, merit, athletic: false, net: Math.max(0, Math.round((sticker - grant - merit) / 100) * 100) }
 }
 
+/** Grad school: PhDs are funded; law and MBA programs below the very top buy strong students with merit money. */
+export function gradAid(s: GameState, school: string, p: GradProgram): Aid {
+  const inf = infoOf(school)
+  const base = GRAD_PROGRAMS[p].tuition || 0
+  const sticker = Math.round((inf.country !== 'us' ? base * 0.5 : inf.private ? base * 1.25 : home(s, inf) ? base * 0.6 : base) / 500) * 500
+  if (p === 'phd') return { sticker, grant: sticker, merit: 0, athletic: false, net: 0 }
+  let merit = 0
+  const basis = ed(s).grades * 0.6 + s.stats.smarts * 0.4
+  const need = GRAD_PROGRAMS[p].minGrades + 25 * (1 - gradRate(school, p) / 100) ** 2
+  if ((p === 'law' || p === 'mba') && inf.rate >= 15 && basis >= need + 6) merit = round500(sticker * (basis >= need + 14 ? 1 : 0.5))
+  return { sticker, grant: 0, merit, athletic: false, net: Math.max(0, sticker - merit) }
+}
+
 export const aidText = (a: Aid) =>
   a.athletic
     ? 'full athletic scholarship'
@@ -359,9 +458,10 @@ export function seasonProblem(s: GameState): string | null {
   const age = s.character.age
   if (e.stage === 'high') return age >= 17 ? null : 'Applications open in your senior year (age 17).'
   if (e.stage === 'university') {
+    if (seasonKind(s) === 'grad') return null
     if (e.college === 'online') return 'Online students can enroll anywhere; transfers are for campus students.'
     if (e.degrees.includes('bachelor')) return 'Finish your degree here first.'
-    return e.yearsInStage <= 2 ? null : 'Transfers are for first and second-year students.'
+    return e.yearsInStage <= 2 ? null : 'Transfers are for first and second-year students. Seniors apply to grad school.'
   }
   if (e.stage) return 'Finish your current program first.'
   if (!e.degrees.includes('high_school')) return 'You need a high school diploma or GED.'
@@ -369,9 +469,25 @@ export function seasonProblem(s: GameState): string | null {
   return null
 }
 
+/** What kind of applications you'd send now: to college, to transfer, or to grad school. */
+export function seasonKind(s: GameState): 'college' | 'transfer' | 'grad' {
+  const sea = seasonOf(s)
+  if (sea) return sea.grad ? 'grad' : sea.transfer ? 'transfer' : 'college'
+  const e = ed(s)
+  if (e.stage === 'university') {
+    const years = (e.college === 'community' ? 2 : e.college === 'online' ? 4 : 4) + (e.extraYear ?? 0)
+    // Seniors at a four-year school apply to grad school.
+    return e.college !== 'community' && !e.degrees.includes('bachelor') && e.yearsInStage >= years - 1 ? 'grad' : 'transfer'
+  }
+  return !e.stage && e.degrees.includes('bachelor') ? 'grad' : 'college'
+}
+
 function season(s: GameState): AppSeason {
   const e = ed(s)
-  if (!seasonOf(s)) e.apps = { age: s.character.age, transfer: e.stage === 'university' || undefined, list: [] }
+  if (!seasonOf(s)) {
+    const kind = seasonKind(s)
+    e.apps = { age: s.character.age, transfer: kind === 'transfer' || undefined, grad: kind === 'grad' || undefined, list: [] }
+  }
   return e.apps!
 }
 
@@ -384,21 +500,24 @@ export function catalogFor(s: GameState): SchoolInfo[] {
   return [...SCHOOLS].sort((a, b) => Number(b.country === c) - Number(a.country === c) || a.rate - b.rate)
 }
 
-export function addApp(s: GameState, school: string, round: Round = 'rd'): Outcome | null {
+export function addApp(s: GameState, school: string, round: Round = 'rd', program?: GradProgram): Outcome | null {
   const why = seasonProblem(s)
   if (why) return null
   const sea = seasonOf(s)
   const name = fullName(school)
+  const grad = seasonKind(s) === 'grad'
+  if (grad && (!program || programProblem(s, program))) return null
+  if (!grad) program = undefined
   if (sea?.list.some((a) => sameSchool(a.school, name))) return null
   if ((sea?.list.length ?? 0) >= MAX_APPS) return null
   if (sea?.bound) return null
-  if (sameSchool(ed(s).school, name) && ed(s).stage === 'university') return null
+  if (!grad && sameSchool(ed(s).school, name) && ed(s).stage === 'university') return null
   return {
-    text: `You added ${name} to your college list.`,
+    text: `You added ${program ? `${GRAD_PROGRAMS[program].label} at ` : ''}${name} to your list.`,
     tone: 'neutral',
     apply: (g) => {
       const x = season(g)
-      x.list.push({ school: name, round: x.transfer || (x.earlyDone && round !== 'rd') ? 'rd' : round, status: 'draft' })
+      x.list.push({ school: name, round: x.transfer || x.grad || (x.earlyDone && round !== 'rd') ? 'rd' : round, status: 'draft', program })
     },
   }
 }
@@ -415,6 +534,7 @@ export function roundProblem(s: GameState, school: string, round: Round): string
   if (!sea || !a || a.status !== 'draft') return 'Already sent.'
   if (round === 'rd') return null
   if (sea.transfer) return 'Transfers apply in one round.'
+  if (sea.grad) return 'Graduate programs have one round.'
   if (infoOf(a.school).country !== 'us') return 'Universities abroad have one deadline.'
   if (sea.earlyDone) return 'The early deadlines have passed.'
   if (round === 'ed' && sea.list.some((x) => x !== a && x.round === 'ed')) return 'Only one early decision school.'
@@ -577,7 +697,7 @@ export function submit(s: GameState, rng: Rng, early: boolean): Outcome | null {
   // Early round: decide now.
   const results: { school: string; status: AppStatus }[] = []
   for (const a of drafts) {
-    const p = oddsAt(s, a.school, a.round, sea).p
+    const p = oddsAt(s, a.school, a.round, sea, a.program).p
     const u = rng.float(0, 1)
     results.push({ school: a.school, status: u < p ? 'accepted' : u < p + (1 - p) * (p > 0.04 ? 0.45 : 0.15) ? 'deferred' : 'rejected' })
   }
@@ -596,7 +716,7 @@ export function submit(s: GameState, rng: Rng, early: boolean): Outcome | null {
       for (const r of results) {
         const a = x.list.find((y) => y.school === r.school)!
         a.status = r.status
-        if (r.status === 'accepted') a.aid = aidAt(g, a.school)
+        if (r.status === 'accepted') a.aid = aidAt(g, a.school, a.program)
       }
       if (ed0) {
         x.bound = ed0.school
@@ -637,12 +757,12 @@ function decideRegular(s: GameState, rng: Rng) {
   for (const a of sea.list) {
     if (a.status !== 'submitted' && a.status !== 'deferred') continue
     const deferred = a.status === 'deferred'
-    const p = Math.max(0.002, oddsAt(s, a.school, 'rd', sea).p - (deferred ? 0.08 : 0))
+    const p = Math.max(0.002, oddsAt(s, a.school, 'rd', sea, a.program).p - (deferred ? 0.08 : 0))
     const u = rng.float(0, 1)
-    const r = infoOf(a.school).rate
+    const r = a.program ? gradRate(a.school, a.program) : infoOf(a.school).rate
     a.status = u < p ? 'accepted' : r < 40 && rng.chance(p > 0.05 ? 0.35 : 0.1) ? 'waitlisted' : 'rejected'
-    if (a.status === 'accepted') a.aid = aidAt(s, a.school)
-    lines.push(`${a.school}: ${STATUS_LABELS[a.status]}${a.aid && a.status === 'accepted' ? ` (${aidText(a.aid)})` : ''}`)
+    if (a.status === 'accepted') a.aid = aidAt(s, a.school, a.program)
+    lines.push(`${appName(a)}: ${STATUS_LABELS[a.status]}${a.aid && a.status === 'accepted' ? ` (${aidText(a.aid)})` : ''}`)
   }
   sea.regularDue = undefined
   const yes = sea.list.filter((a) => a.status === 'accepted')
@@ -651,18 +771,20 @@ function decideRegular(s: GameState, rng: Rng) {
   s.stats.happiness = clamp(s.stats.happiness + (yes.some((a) => infoOf(a.school).rate < 15) ? 12 : yes.length ? 5 : -10))
 }
 
+export const appName = (a: Application) => (a.program ? `${GRAD_PROGRAMS[a.program].label}, ${a.school}` : a.school)
+
 /** A short record of how the season went, kept on your transcript. */
 export const closeSeason = (s: GameState, chosen?: string) => void (seasonOf(s) && record(s, chosen))
 function record(s: GameState, chosen?: string) {
   const sea = ed(s).apps
   if (!sea) return
-  const by = (st: AppStatus) => sea.list.filter((a) => a.status === st).map((a) => a.school)
+  const by = (st: AppStatus) => sea.list.filter((a) => a.status === st).map(appName)
   const parts = [
     by('accepted').length ? `accepted at ${by('accepted').join(', ')}` : '',
     by('waitlisted').length ? `waitlisted at ${by('waitlisted').join(', ')}` : '',
     by('rejected').length ? `rejected by ${by('rejected').join(', ')}` : '',
   ].filter(Boolean)
-  if (parts.length) ed(s).admits = [...(ed(s).admits ?? []), `Age ${sea.age}${sea.transfer ? ' (transfer)' : ''}: ${parts.join('; ')}${chosen ? `. Chose ${chosen}` : ''}.`]
+  if (parts.length) ed(s).admits = [...(ed(s).admits ?? []), `Age ${sea.age}${sea.transfer ? ' (transfer)' : sea.grad ? ' (grad school)' : ''}: ${parts.join('; ')}${chosen ? `. Chose ${chosen}` : ''}.`]
   sea.closed = true
 }
 
@@ -674,7 +796,7 @@ export function admissionsTick(s: GameState, rng: Rng) {
   if (sea.regularDue && age >= sea.regularDue) {
     decideRegular(s, rng)
     // High school seniors decide after graduation; everyone else gets the decision now.
-    if (ed(s).stage !== 'high' && accepted(s).concat(waitlisted(s)).length) s.scheduled.push({ eventId: 'college_decision', atAge: age })
+    if (ed(s).stage !== 'high' && accepted(s).concat(waitlisted(s)).length) s.scheduled.push({ eventId: sea.grad ? 'grad_decision' : 'college_decision', atAge: age })
   }
   if (!sea.regularDue && age > sea.age + 1) record(s)
 }
@@ -697,13 +819,46 @@ export const accepted = (s: GameState) => {
 }
 export const waitlisted = (s: GameState) => (seasonOf(s)?.list ?? []).filter((a) => a.status === 'waitlisted').sort((a, b) => RATE(a) - RATE(b))
 
-/** Accept an offer of admission. A transfer moves you there; anyone else picks a major next. */
-export function enroll(s: GameState, rng: Rng, school: string): Outcome | null {
-  const app = accepted(s).find((a) => sameSchool(a.school, school))
+/** Start a graduate program you got into. */
+function startGrad(p: GradProgram, school: string, aid: Aid): Outcome {
+  const prog = GRAD_PROGRAMS[p]
+  return {
+    text: `You accepted ${school}'s offer: ${prog.label}. ${p === 'phd' ? 'Tuition is waived and you get a stipend.' : aid.net ? `Tuition is ${fmtMoney(aid.net)} a year${aid.merit ? ` after a ${fmtMoney(aid.merit)} scholarship` : ''}.` : 'A full scholarship covers tuition.'}`,
+    tone: 'good',
+    stats: { happiness: 10 },
+    apply: (g) => {
+      const e = ed(g)
+      if (e.stage) return void addLog(g, `Finish your current program before starting ${prog.label}.`, 'bad')
+      record(g, `${prog.label} at ${school}`)
+      e.gradProgram = p
+      e.stage = 'grad_school'
+      e.yearsInStage = 0
+      e.clubs = []
+      e.suspensions = 0
+      e.grad = newGradLife(g, p, school, aid.net)
+      e.tuitionPlan = aid.net === 0 ? 'scholarship' : g.money >= aid.net * prog.years ? 'self' : 'loans'
+      if (aid.net) {
+        if (e.tuitionPlan === 'self') {
+          g.money -= aid.net
+          g.lastYear.expenses += aid.net
+        } else {
+          const loan = g.loans.find((l) => l.kind === 'student')
+          if (loan) loan.balance += aid.net
+          else g.loans.push({ id: `loan${g.loans.length + 1}g${g.character.age}`, kind: 'student', balance: aid.net, rate: 0.05, payment: 0 })
+        }
+      }
+    },
+  }
+}
+
+/** Accept an offer of admission. A transfer moves you there; grad school starts; anyone else picks a major next. */
+export function enroll(s: GameState, rng: Rng, school: string, program?: GradProgram): Outcome | null {
+  const app = accepted(s).find((a) => sameSchool(a.school, school) && (!program || a.program === program))
   if (!app) return null
   const name = infoOf(app.school).name
-  const aid = app.aid ?? aidAt(s, name)
+  const aid = app.aid ?? aidAt(s, name, app.program)
   const tier = tierOfSchool(name)
+  if (app.program) return startGrad(app.program, name, aid)
   if (ed(s).stage === 'university') {
     return {
       text: `You transferred to ${name}. Your credits came with you. ${aid.net ? `Tuition is ${fmtMoney(aid.net)} a year.` : 'Your aid covers tuition.'}`,
@@ -780,7 +935,7 @@ export function holdOut(s: GameState, rng: Rng, school: string): Outcome | null 
         x.status = 'accepted'
         x.aid = aidAt(g, name)
       },
-      next: 'college_decision',
+      next: seasonOf(s)?.grad ? 'grad_decision' : 'college_decision',
     }
   }
   const fall = accepted(s)[0]
@@ -789,14 +944,15 @@ export function holdOut(s: GameState, rng: Rng, school: string): Outcome | null 
     tone: 'bad',
     stats: { happiness: -6 },
     apply: (g) => void (findApp(g, a.school)!.status = 'rejected'),
-    next: fall ? 'college_decision' : undefined,
+    next: fall ? (seasonOf(s)?.grad ? 'grad_decision' : 'college_decision') : undefined,
   }
 }
 
 export const enrollLabel = (s: GameState, i: number) => {
   const a = accepted(s)[i]
   if (!a) return ''
-  const aid = a.aid ?? aidAt(s, a.school)
+  const aid = a.aid ?? aidAt(s, a.school, a.program)
+  if (a.program) return `Start ${GRAD_PROGRAMS[a.program].label} at ${a.school} (${a.program === 'phd' ? 'funded, with a stipend' : aidText(aid)})`
   return `${ed(s).stage === 'university' ? 'Transfer to' : 'Enroll at'} ${a.school} (${seasonOf(s)?.bound === a.school ? 'early decision, ' : ''}${aidText(aid)})`
 }
 
@@ -917,7 +1073,7 @@ export function kidCollegeTick(s: GameState, rng: Rng) {
 // ---------- Actions ----------
 
 export type AdmAction =
-  | { type: 'adm_add'; school: string; round?: Round }
+  | { type: 'adm_add'; school: string; round?: Round; program?: GradProgram }
   | { type: 'adm_remove'; school: string }
   | { type: 'adm_round'; school: string; round: Round }
   | { type: 'adm_essay'; help: EssayHelp }
@@ -926,7 +1082,7 @@ export type AdmAction =
   | { type: 'adm_donate'; school: string; amount: number }
   | { type: 'adm_submit'; early: boolean }
   | { type: 'adm_loci'; school: string }
-  | { type: 'adm_enroll'; school: string }
+  | { type: 'adm_enroll'; school: string; program?: GradProgram }
   | { type: 'kid_college_plan'; personId: string; dream?: string; help?: EssayHelp; gift?: { school: string; amount: number } }
 
 export const ADM_TYPES: string[] = ['adm_add', 'adm_remove', 'adm_round', 'adm_essay', 'adm_visit', 'adm_interview', 'adm_donate', 'adm_submit', 'adm_loci', 'adm_enroll', 'kid_college_plan']
@@ -934,7 +1090,7 @@ export const ADM_TYPES: string[] = ['adm_add', 'adm_remove', 'adm_round', 'adm_e
 export function admAction(s: GameState, rng: Rng, a: AdmAction): Outcome | null {
   switch (a.type) {
     case 'adm_add':
-      return addApp(s, a.school, a.round)
+      return addApp(s, a.school, a.round, a.program)
     case 'adm_remove':
       return removeApp(s, a.school)
     case 'adm_round':
@@ -952,14 +1108,14 @@ export function admAction(s: GameState, rng: Rng, a: AdmAction): Outcome | null 
     case 'adm_loci':
       return sendLoci(s, a.school)
     case 'adm_enroll':
-      return enrollProblem(s) ? null : enroll(s, rng, a.school)
+      return enrollProblem(s) ? null : enroll(s, rng, a.school, a.program)
     case 'kid_college_plan':
       return kidCollege(s, a)
   }
 }
 
 /** Seniors still in high school choose after graduation; everyone else can accept right away. */
-export const enrollProblem = (s: GameState) => (ed(s).stage === 'high' ? 'You choose after you graduate.' : null)
+export const enrollProblem = (s: GameState) => (ed(s).stage === 'high' || (seasonOf(s)?.grad && ed(s).stage) ? 'You choose after you graduate.' : null)
 
 /** Essays (self-written) once a year; early and regular submission once. */
 export const admKey = (a: AdmAction): string | null => (a.type === 'adm_essay' && a.help === 'self' ? 'adm_essay_self' : null)

@@ -30,8 +30,6 @@ import {
   MAX_CLUBS,
   STAGE_LABELS,
   STUDY_ABROAD_COST,
-  admissionChance,
-  canApplyGrad,
   canApplyUniversity,
   canGoToProm,
   canIntern,
@@ -45,14 +43,13 @@ import {
   heldMajors,
   popularityOf,
 } from '../game/school'
-import { schoolFor } from '../game/schoolnames'
 import { ATH_NAMES, ATH_SPORTS, isSolo, type AthSport } from '../game/athlete'
 import { useState } from 'react'
-import { AdmissionsCard } from './Admissions'
+import { AdmissionsCard, GradSchoolCard } from './Admissions'
 import type { LifestyleView } from './Lifestyle'
 import { FamilyTree } from './Legacy'
 import type { UnderworldView } from './Underworld'
-import type { Club, CollegeTier, GameState, GradProgram, Relative, RelationType } from '../game/types'
+import type { Club, CollegeTier, GameState, Relative, RelationType } from '../game/types'
 import { fmtMoney, spouseOrPartner } from '../game/util'
 import { LOAN_SHARK } from '../game/business'
 import { GambleCard } from './Casino'
@@ -147,6 +144,7 @@ export function SchoolPanel(props: PanelProps) {
     <div className="panel-grid three">
       {k12 && game.classes && <ClassesCard {...props} />}
       <AdmissionsCard {...props} />
+      <GradSchoolCard {...props} />
       <div className="info-card">
         <h4>{ed.stage ? (uni ? collegeName(game) : STAGE_LABELS[ed.stage]) : 'Not in school'}</h4>
         {ed.stage ? (
@@ -187,34 +185,17 @@ export function SchoolPanel(props: PanelProps) {
         </p>
         <div className="button-wrap">
           {canApplyUniversity(game) &&
-            (['elite', 'state', 'community', 'online'] as CollegeTier[])
+            (['community', 'online'] as CollegeTier[])
               .filter((t) => t !== 'community' || (!ed.degrees.includes('associate') && !ed.degrees.includes('bachelor')))
               .map((t) => (
                 <ActionButton
                   key={t}
                   {...props}
                   action={{ type: 'apply_university', tier: t }}
-                  label={
-                    t === 'community'
-                      ? 'Enroll at community college'
-                      : t === 'online'
-                        ? 'Enroll in online college (keep your job)'
-                        : `Apply${ed.degrees.includes('bachelor') ? ' for a second bachelor’s' : ''} to ${schoolFor(game, t)} (${t === 'elite' ? 'elite' : 'state school'}, ${pct(admissionChance(game, t))})`
-                  }
-                  title={`${COLLEGES[t].blurb} ${fmtMoney(COLLEGES[t].tuition)} a year.`}
+                  label={t === 'community' ? 'Enroll at community college' : 'Enroll in online college (keep your job)'}
+                  title={`${COLLEGES[t].blurb} ${fmtMoney(COLLEGES[t].tuition)} a year. No application needed.`}
                 />
               ))}
-          {(Object.keys(GRAD_PROGRAMS) as GradProgram[])
-            .filter((p) => canApplyGrad(game, p))
-            .map((p) => (
-              <ActionButton
-                key={p}
-                {...props}
-                action={{ type: 'apply_grad', program: p }}
-                label={`Apply to ${GRAD_PROGRAMS[p].label}`}
-                title={`${GRAD_PROGRAMS[p].years} years · ${GRAD_PROGRAMS[p].tuition ? `${fmtMoney(GRAD_PROGRAMS[p].tuition)} a year` : 'tuition paid by the school'}`}
-              />
-            ))}
           {canTakeGed(game) && <ActionButton {...props} action={{ type: 'ged' }} label="Take the GED" />}
           {(uni || ed.stage === 'grad_school' || (ed.stage === 'high' && age >= 16)) && <ActionButton {...props} action={{ type: 'drop_out' }} label="Drop out" />}
         </div>

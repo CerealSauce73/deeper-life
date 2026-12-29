@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { accepted, aidAt, kidCollegeTick, kidOdds, oddsAt, seasonOf, tierOfSchool } from './admissions'
+import { accepted, aidAt, gradRate, kidCollegeTick, kidOdds, oddsAt, programProblem, seasonOf, tierOfSchool } from './admissions'
+import { newGradLife } from './gradschool'
 import { athleteTick } from './athlete'
 import { fullName, sameSchool, schoolInfo } from './collegedata'
 import { act, ageUp, choose, newGame } from './engine'
@@ -201,5 +202,68 @@ describe('college sports', () => {
       expect(g.athlete!.youth!.portal).toBeUndefined()
     }
     expect(found).toBe(true)
+  })
+})
+
+describe('graduate school', () => {
+  const grad = (seed = 5): GameState => {
+    const s = newGame({ seed, firstName: 'Ana', gender: 'female' })
+    s.character.age = 22
+    s.education = { stage: null, grades: 92, yearsInStage: 0, degrees: ['high_school', 'bachelor'], major: 'biology', majors: ['biology'], college: 'state', school: 'University of Iowa' }
+    s.stats.smarts = 90
+    s.pending = []
+    s.scheduled = []
+    return s
+  }
+
+  it('applications use real schools, program rates and majors', () => {
+    const s = grad()
+    expect(programProblem(s, 'medicine')).toBeNull()
+    s.education.majors = ['business']
+    expect(programProblem(s, 'medicine')).toMatch(/major/)
+    expect(gradRate('Harvard University', 'medicine')).toBeLessThan(5)
+    expect(gradRate('Harvard University', 'law')).toBeGreaterThan(5)
+  })
+
+  it('apply, hear back, start a funded PhD, and finish with papers and a job offer', () => {
+    let s = grad()
+    for (const school of ['University of Iowa', 'Iowa State University', 'University of Kansas', 'University of Nebraska']) s = act(s, { type: 'adm_add', school, program: 'phd' })
+    expect(seasonOf(s)?.grad).toBe(true)
+    s = act(s, { type: 'adm_essay', help: 'self' })
+    s = act(s, { type: 'adm_submit', early: false })
+    s = ageUp(s)
+    expect(accepted(s).length).toBeGreaterThan(0)
+    while (s.pending.length && s.pending[0].eventId !== 'grad_decision') s = choose(s, 0)
+    expect(s.pending[0]?.eventId).toBe('grad_decision')
+    const idx = EVENTS_BY_ID.grad_decision.choices!.findIndex((c) => c.label === 'Enroll at accepted school 1')
+    s = choose(s, idx)
+    expect(s.education.stage).toBe('grad_school')
+    expect(s.education.grad?.program).toBe('phd')
+    expect(s.education.grad?.tuition).toBe(0)
+    const money = s.money
+    s = act(s, { type: 'grad_advisor', kind: 'rising' })
+    for (let i = 0; i < 9 && s.education.stage === 'grad_school'; i++) {
+      s = { ...s, pending: [], stats: { ...s.stats, smarts: 90, happiness: 80, health: 100 } }
+      s = ageUp(s)
+    }
+    expect(s.education.stage).toBeNull()
+    expect(s.education.degrees.includes('phd') || s.education.degrees.includes('masters')).toBe(true)
+    expect(s.money).toBeGreaterThan(money)
+    if (s.education.degrees.includes('phd')) {
+      expect(s.education.grad?.offer).toBeTruthy()
+      s = act({ ...s, pending: [] }, { type: 'grad_accept' })
+      expect(['professor', 'scientist']).toContain(s.job?.careerId)
+    }
+  })
+
+  it('law school: class rank in year one, then the degree', () => {
+    let s = grad(7)
+    s.education.stage = 'grad_school'
+    s.education.gradProgram = 'law'
+    s.education.grad = newGradLife(s, 'law', 'University of Iowa', 20_000)
+    for (let i = 0; i < 3; i++) s = ageUp({ ...s, pending: [] })
+    expect(s.education.grad!.rank).toBeGreaterThan(0)
+    expect(s.education.degrees).toContain('law')
+    expect(s.education.grad!.done).toBe(true)
   })
 })

@@ -39,6 +39,7 @@ import { feedAction, feedKey, type FeedAction } from './feed'
 import { courtAction, courtKey, type CourtAction } from './courts'
 import { militaryAction, militaryKey, militaryTick, type MilitaryAction } from './military'
 import { familyAction, familyKey, familyTick, type FamilyAction } from './family'
+import { GRAD_TYPES, gradAction, gradKey, type GradAction } from './gradschool'
 import { ADM_TYPES, admAction, admKey, kidCollegeTick, type AdmAction } from './admissions'
 import { retirementAction, retirementKey, type RetirementAction } from './retirement'
 import { OPS_TYPES, opsAction, opsKey, staffingMove, type OpsAction } from './ops'
@@ -989,6 +990,7 @@ export type Action =
   | MilitaryAction
   | FamilyAction
   | AdmAction
+  | GradAction
   | EverydayAction
   | HeirAction
   | DynastyAction
@@ -1081,6 +1083,7 @@ const isCourt = (a: Action): a is CourtAction => COURT_TYPES.includes(a.type)
 const isMilitary = (a: Action): a is MilitaryAction => MILITARY_TYPES.includes(a.type)
 const isFamily = (a: Action): a is FamilyAction => FAMILY_TYPES.includes(a.type)
 const isAdm = (a: Action): a is AdmAction => ADM_TYPES.includes(a.type)
+const isGrad = (a: Action): a is GradAction => GRAD_TYPES.includes(a.type)
 const isEveryday = (a: Action): a is EverydayAction => EVERYDAY_TYPES.includes(a.type)
 const isRetirement = (a: Action): a is RetirementAction => RETIREMENT_TYPES.includes(a.type)
 const LICENSE_TYPES: string[] = ['lic_course', 'lic_study', 'lic_exam']
@@ -1232,6 +1235,7 @@ export function actionKey(a: Action): string | null {
       if (isMilitary(a)) return militaryKey(a)
       if (isFamily(a)) return familyKey(a)
       if (isAdm(a)) return admKey(a)
+      if (isGrad(a)) return gradKey(a)
       if (isEveryday(a)) return everydayKey(a)
       if (isHeir(a)) return heirKey(a)
       if (isCasinoOps(a)) return casinoOpsKey(a)
@@ -1869,6 +1873,7 @@ function resolveAction(s: GameState, rng: Rng, a: Action): Outcome | null {
       if (isMilitary(a)) return militaryAction(s, rng, a)
       if (isFamily(a)) return familyAction(s, rng, a)
       if (isAdm(a)) return admAction(s, rng, a)
+      if (isGrad(a)) return gradAction(s, rng, a)
       if (isEveryday(a)) return everydayAction(s, rng, a)
       if (isHeir(a)) return heirAction(s, a)
       if (isDynasty(a)) return dynastyAction(s, a)

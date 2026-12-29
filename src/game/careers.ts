@@ -1055,6 +1055,8 @@ export function hireChance(s: GameState, c: Career): number {
     if (hasDegree(s, 'masters') || hasDegree(s, 'phd')) p += 0.06
     p += Math.min(0.12, (s.education.internships ?? 0) * 0.04)
     if (s.education.honors?.some((h) => h.includes('cum laude'))) p += 0.05
+    // Law review, a clerkship, a top residency match, a Nature paper, a firm's offer.
+    p += Math.min(0.12, (s.education.grad?.honors.length ?? 0) * 0.04)
   }
   return Math.min(0.95, Math.max(0.05, p))
 }

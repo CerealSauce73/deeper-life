@@ -94,7 +94,10 @@ describe('school', () => {
     s = pick(s, 'pick_major_stem', 'Computer Science')
     s = pick(s, 'pay_tuition', 'Take out student loans')
     expect(s.education.stage).toBe('university')
-    expect(s.loans[0]).toMatchObject({ kind: 'student', balance: 25_000 })
+    // The real school's price for this student, after any aid.
+    const yearly = s.education.tuition!
+    expect(yearly).toBeGreaterThan(0)
+    expect(s.loans[0]).toMatchObject({ kind: 'student', balance: yearly })
 
     for (let i = 0; i < 4; i++) {
       s = { ...s, pending: [], stats: { ...s.stats, smarts: 90, happiness: 90, health: 100 } }
@@ -104,7 +107,7 @@ describe('school', () => {
     expect(s.education.major).toBe('computer_science')
     expect(s.education.stage).toBeNull()
     // Four years of tuition plus interest, and repayment hasn't started yet.
-    expect(s.loans[0].balance).toBeGreaterThan(100_000)
+    expect(s.loans[0].balance).toBeGreaterThan(yearly * 4)
   })
 })
 

@@ -35,6 +35,12 @@ import {
   chessTeamProblem,
   mySchool,
   commitProblem,
+  ROLE_LABELS,
+  MAX_VISITS,
+  collegeRole,
+  portalProblem,
+  redshirtProblem,
+  visitProblem,
 } from '../game/youth'
 import { ratingText, worldRank } from '../game/chess'
 import type { Relative } from '../game/types'
@@ -234,6 +240,51 @@ export function YouthCareerCard(props: ScreenProps) {
           </select>
         </div>
       )}
+      {college && team && (
+        <>
+          <h5>Your college career</h5>
+          <p className="small">
+            {y.role ? (
+              <>
+                Depth chart: <strong>{ROLE_LABELS[y.role]}</strong> ·{' '}
+              </>
+            ) : null}
+            Eligibility: {y.elig ?? 0} of 4 seasons used · Redshirt: {y.redshirt === 'used' ? 'used' : y.redshirt === 'planned' ? 'sitting out this season' : 'available'}
+            {y.college ? ` · ${TIER_LABEL[y.college.tier]}` : ''}
+          </p>
+          <div className="button-wrap">
+            <Btn {...props} action={{ type: 'youth_redshirt' }} disabled={!!redshirtProblem(game)} title={redshirtProblem(game) ?? 'Practice all year without playing. You keep the year of eligibility, get a bit better and graduate a year later.'}>
+              {y.redshirt === 'planned' ? 'Play this season after all' : 'Redshirt this season'}
+            </Btn>
+            {y.portal ? (
+              <Btn {...props} action={{ type: 'youth_portal_leave' }}>
+                Withdraw from the portal
+              </Btn>
+            ) : (
+              <Btn {...props} action={{ type: 'youth_portal' }} disabled={!!portalProblem(game)} title={portalProblem(game) ?? 'Other programs make offers. Transfers play right away, but your coach may not take you back.'}>
+                Enter the transfer portal
+              </Btn>
+            )}
+          </div>
+          {y.portal && (
+            <>
+              <h5>Transfer portal offers</h5>
+              {!(y.offers?.length ?? 0) && <p className="muted small">No offers. Withdraw to stay where you are.</p>}
+              <ul className="small plain-list">
+                {(y.offers ?? []).map((o) => (
+                  <li key={o.school}>
+                    <strong>{o.school}</strong> · {TIER_LABEL[o.tier]}
+                    {o.nil ? ` · NIL about ${compact(o.nil)}/yr` : ''} · you'd be a {ROLE_LABELS[collegeRole(a.skill, o.tier, 1)].toLowerCase()}{' '}
+                    <Btn {...props} action={{ type: 'youth_commit', school: o.school }}>
+                      Transfer
+                    </Btn>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
       {!college && (
         <>
           <h5>Getting better and getting seen</h5>
@@ -273,7 +324,14 @@ export function YouthCareerCard(props: ScreenProps) {
       )}
       {!college && (y.offers?.length ?? 0) > 0 && (
         <>
-          <h5>College offers</h5>
+          <h5>
+            College offers{' '}
+            {age >= 16 && (
+              <span className="muted small">
+                ({y.visits?.length ?? 0}/{MAX_VISITS} official visits)
+              </span>
+            )}
+          </h5>
           <ul className="small plain-list">
             {y.offers!.map((o) => (
               <li key={o.school}>
@@ -285,6 +343,15 @@ export function YouthCareerCard(props: ScreenProps) {
                   <Btn {...props} action={{ type: 'youth_commit', school: o.school }}>
                     Commit
                   </Btn>
+                )}{' '}
+                {y.visits?.includes(o.school) ? (
+                  <span className="muted">visited</span>
+                ) : (
+                  age >= 16 && (
+                    <Btn {...props} action={{ type: 'youth_visit', school: o.school }} disabled={!!visitProblem(game, o.school)} title={visitProblem(game, o.school) ?? 'The school pays. See if it fits.'}>
+                      Official visit
+                    </Btn>
+                  )
                 )}
               </li>
             ))}

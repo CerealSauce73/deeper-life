@@ -6,6 +6,8 @@ import { trainSkill } from './showbiz'
 import { askParents, mustAsk } from './parents'
 import type { Club, CollegeTier, Degree, GameState, GradProgram, Major, Outcome, SchoolStage, TuitionPlan } from './types'
 import { schoolFor, stableSchool } from './schoolnames'
+import { admissionsTick, aidAt, aidText, closeSeason, oddsAt, rescind } from './admissions'
+import { schoolInfo } from './collegedata'
 import { addLog, aOrAn, clamp, createPerson, fmtMoney, newId, people, spouseOrPartner } from './util'
 
 export const MAJORS: Record<Major, string> = {
@@ -97,7 +99,7 @@ export const collegeName = (s: GameState) => s.education.school ?? (s.education.
 /** A chess player who turned pro still plays for their university: real college teams are full of titled pros. */
 export const chessPro = (s: GameState) => s.athlete?.sport === 'chess' && s.athlete.stage === 'pro'
 /** Tuition for the college you're at (or applying to). */
-export const tuitionOf = (s: GameState, tier: CollegeTier = collegeOf(s)) => COLLEGES[tier].tuition
+export const tuitionOf = (s: GameState, tier?: CollegeTier) => (tier ? COLLEGES[tier].tuition : (s.education.tuition ?? COLLEGES[collegeOf(s)].tuition))
 
 export const CLUBS: Record<Club, { label: string; blurb: string }> = {
   drama: { label: 'Drama club', blurb: 'Acting practice, and a shot at the school play.' },
@@ -238,6 +240,8 @@ function payTuition(s: GameState, amount: number) {
 export function schoolTick(s: GameState, rng: Rng) {
   const age = s.character.age
   const ed = s.education
+  // Decision day comes before graduation, so seniors know where they got in.
+  admissionsTick(s, rng)
 
   if (ed.stage) {
     ed.yearsInStage += 1
@@ -271,15 +275,20 @@ export function schoolTick(s: GameState, rng: Rng) {
       s.scheduled.push({ eventId: 'after_high_school', atAge: age })
     } else {
       addLog(s, 'Your grades were too low to graduate from high school. You can still earn a GED later.', 'bad')
+      rescind(s)
       s.stats.happiness = clamp(s.stats.happiness - 8)
     }
   }
 
   if (ed.stage === 'university') {
     const col = COLLEGES[collegeOf(s)]
-    if (ed.yearsInStage < col.years) payTuition(s, col.tuition)
-    if (ed.yearsInStage >= col.years) {
+    // A redshirt year adds a fifth year.
+    const years = col.years + (ed.extraYear ?? 0)
+    if (ed.yearsInStage < years) payTuition(s, tuitionOf(s))
+    if (ed.yearsInStage >= years) {
       ed.stage = null
+      delete ed.extraYear
+      delete ed.tuition
       ed.clubs = []
       ed.greek = undefined
       if (ed.grades >= 30) {
@@ -379,7 +388,9 @@ export function applyToUniversity(s: GameState, rng: Rng, tier: CollegeTier = 's
       next: 'pick_major',
     }
   }
-  return rng.chance(admissionChance(s, tier))
+  const known = !!schoolInfo(name)
+  const aid = known ? aidAt(s, name) : undefined
+  return rng.chance(known ? oddsAt(s, name, 'rd').p : admissionChance(s, tier))
     ? {
         text: `You were accepted to ${name}!`,
         tone: 'good',
@@ -387,7 +398,9 @@ export function applyToUniversity(s: GameState, rng: Rng, tier: CollegeTier = 's
         apply: (g) => {
           g.flags.college_offer = tier
           g.flags.college_school = name
-          mail(g, `${name} Admissions`, 'Congratulations!', `We are delighted to offer you a place at ${name}. Tuition is ${fmtMoney(col.tuition)} a year.`, 'good')
+          if (aid) g.flags.college_net = aid.net
+          closeSeason(g, name)
+          mail(g, `${name} Admissions`, 'Congratulations!', `We are delighted to offer you a place at ${name}. ${aid ? `Tuition is ${fmtMoney(aid.sticker)} a year; ${aidText(aid)}.` : `Tuition is ${fmtMoney(col.tuition)} a year.`}`, 'good')
         },
         next: 'pick_major',
       }
@@ -403,8 +416,13 @@ export function applyToUniversity(s: GameState, rng: Rng, tier: CollegeTier = 's
 export function startUniversity(s: GameState, major: Major) {
   const tier = (s.flags.college_offer as CollegeTier) || 'state'
   const name = typeof s.flags.college_school === 'string' ? s.flags.college_school : schoolFor(s, tier)
+  const net = s.flags.college_net
   delete s.flags.college_offer
   delete s.flags.college_school
+  delete s.flags.college_net
+  s.education.tuition = typeof net === 'number' ? net : tier === 'community' || tier === 'online' ? undefined : schoolInfo(name) ? aidAt(s, name).net : undefined
+  delete s.education.extraYear
+  closeSeason(s, name)
   // A second bachelor's: your first degree's general classes count, so it takes about two years.
   const second = hasDegree(s, 'bachelor')
   if (second) s.education.majors = heldMajors(s)
@@ -468,6 +486,8 @@ export function dropOut(s: GameState): Outcome | null {
       st.education.stage = null
       st.education.gradProgram = undefined
       st.education.tuitionPlan = undefined
+      delete st.education.tuition
+      delete st.education.extraYear
     },
   }
 }

@@ -10,6 +10,7 @@ import { museumValue } from './toys'
 import { mediaOf, mediaValue } from './media'
 import { casinosOf } from './casino'
 import { MAJORS } from './school'
+import { tierOfSchool } from './admissions'
 import { newAngel, angelValue } from './angel'
 import { netWorth } from './money'
 import { newSports, sportsOf, teamsValue } from './sports'
@@ -27,6 +28,9 @@ import { addLog, annuityPayment, clamp, datingDefault, fmtMoney, newId, people }
 import { inheritWorld } from './world'
 import { scaleWealth, wealthValue } from './wealth'
 import { flpSaving, inheritEstate } from './estate'
+
+/** The college an heir got into while you were alive. */
+const kidSchool = (name?: string) => (name && !/Community College$/.test(name) ? { school: name, college: tierOfSchool(name) } : {})
 
 export const newLegacy = (): Legacy => ({ generation: 1, ancestors: [], inherited: 0 })
 
@@ -346,10 +350,10 @@ export function succeed(prev: GameState, childId: string, rng: Rng): GameState |
     const degrees: Degree[] = ['high_school']
     const college = s.stats.smarts >= 35 || prev.money > 500_000
     if (college && kid.age < 22) {
-      s.education = { stage: 'university', grades: s.stats.smarts, yearsInStage: kid.age - 18, degrees, major: rng.pick(majors), tuitionPlan: 'parents' }
+      s.education = { stage: 'university', grades: s.stats.smarts, yearsInStage: kid.age - 18, degrees, major: rng.pick(majors), tuitionPlan: 'parents', ...kidSchool(kid.college) }
     } else {
       if (college) degrees.push('bachelor')
-      s.education = { stage: null, grades: s.stats.smarts, yearsInStage: 0, degrees, major: college ? rng.pick(majors) : undefined }
+      s.education = { stage: null, grades: s.stats.smarts, yearsInStage: 0, degrees, major: college ? rng.pick(majors) : undefined, ...(college ? kidSchool(kid.college) : {}) }
     }
   }
 
@@ -478,5 +482,6 @@ export function ancestorOf(s: GameState): Ancestor {
     occupation: occupation(s),
     netWorth: netWorth(s),
     fame: s.renown.fame,
+    school: s.education.school,
   }
 }

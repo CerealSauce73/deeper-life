@@ -77,19 +77,20 @@ describe('school', () => {
 
   it('goes to university on student loans and graduates with debt', () => {
     let s = at(18, (x) => {
-      x.education = { stage: null, grades: 90, yearsInStage: 0, degrees: ['high_school'] }
-      x.scheduled = [{ eventId: 'after_high_school', atAge: 18 }]
+      x.education = { stage: 'high', grades: 90, yearsInStage: 3, degrees: [], sat: 1350 }
       x.character.age = 17
       x.stats.smarts = 90
       x.stats.health = 100
+      x.pending = []
+      x.scheduled = []
     })
+    // Senior year: apply to colleges, hear back on decision day, then pick one after graduation.
+    for (const school of ['University of Iowa', 'Iowa State University', 'University of Kansas']) s = act(s, { type: 'adm_add', school })
+    s = act(s, { type: 'adm_submit', early: false })
     s = ageUp(s)
     // Clear any random events that slipped in ahead of the school decision.
     while (s.pending.length && s.pending[0].eventId !== 'after_high_school') s = choose(s, 0)
-    for (let i = 0; i < 40 && s.pending[0]?.eventId === 'after_high_school'; i++) {
-      const tryApply = pick({ ...s, rngState: s.rngState + i }, 'after_high_school', 'Apply to a state university')
-      if (tryApply.pending[0]?.eventId === 'pick_major') s = tryApply
-    }
+    s = pick(s, 'after_high_school', 'Enroll at accepted school 1')
     s = pick(s, 'pick_major', 'Science, tech and math')
     s = pick(s, 'pick_major_stem', 'Computer Science')
     s = pick(s, 'pay_tuition', 'Take out student loans')

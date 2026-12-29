@@ -22,6 +22,10 @@ import {
   kidPlanProblem,
   lociProblem,
   oddsAt,
+  examFor,
+  gradRate,
+  programProblem,
+  seasonKind,
   roundProblem,
   seasonOf,
   seasonProblem,
@@ -31,7 +35,9 @@ import {
   type EssayHelp,
   type Round,
 } from '../game/admissions'
-import type { Relative } from '../game/types'
+import type { GradProgram, Relative } from '../game/types'
+import { GRAD_PROGRAMS } from '../game/school'
+import { ADVISORS, GRAD_YEARS, SPECIALTIES, TA_PAY, canMasterOut, specialtyProblem, type AdvisorKind, type Specialty } from '../game/gradschool'
 import { compact, pct, type ScreenProps } from './format'
 import { Btn } from './ui'
 
@@ -46,10 +52,13 @@ export function AdmissionsCard(props: ScreenProps) {
   const why = seasonProblem(game)
   const [pick, setPick] = useState('')
   const [gift, setGift] = useState(GIFTS[1])
+  const [program, setProgram] = useState<GradProgram>('masters')
   const age = game.character.age
+  const kind = seasonKind(game)
+  const grad = kind === 'grad'
   const showable = !why || sea || (ed.stage === 'high' && age >= 15)
   if (!showable && !ed.admits?.length) return null
-  const transfer = ed.stage === 'university'
+  const transfer = kind === 'transfer'
   const catalog = catalogFor(game)
   const onList = new Set(sea?.list.map((a) => a.school))
   const groups = [...new Set(catalog.map((c) => c.country))]
@@ -61,14 +70,14 @@ export function AdmissionsCard(props: ScreenProps) {
   const decided = accepted(game).length > 0
   return (
     <div className="info-card span-3">
-      <h4>{transfer ? 'Transfer applications' : 'College applications'}</h4>
+      <h4>{grad ? 'Graduate school applications' : transfer ? 'Transfer applications' : 'College applications'}</h4>
       {why && !sea ? (
         <p className="muted small">{why}</p>
       ) : (
         <>
           <p className="small">
             GPA <strong>{(Math.max(0, Math.min(4, Math.round(((ed.grades - 45) / 12) * 10) / 10))).toFixed(1)}</strong>
-            {ed.sat ? (
+            {grad ? '' : ed.sat ? (
               <>
                 {' '}
                 · SAT <strong>{ed.sat}</strong>
@@ -79,10 +88,17 @@ export function AdmissionsCard(props: ScreenProps) {
             · essay {sea?.essay !== undefined ? <strong>{sea.essay}/100</strong> : <span className="negative">not written</span>}
             {sea?.help ? ` (${ESSAY_HELP[sea.help].label.replace('Hire ', '').replace(/^an? /, '')})` : ''} · {sea?.list.length ?? 0}/{MAX_APPS} schools
           </p>
+          {grad ? (
+            <p className="muted small">
+              Grad schools look at your college GPA and your test ({examFor(program)}), research, work experience (for an MBA) and your statement. PhDs are funded with a stipend; law
+              and MBA programs give merit scholarships to strong applicants.
+            </p>
+          ) : (
           <p className="muted small">
             Financial aid: {means.independent ? 'you apply as an independent student' : 'your family'} would be expected to pay about <strong>{compact(efc)}</strong> a year. Elite private
             schools cover the rest with grants; public schools give less.
           </p>
+          )}
           {open && sea!.list.some((a) => a.status === 'draft') && (
             <>
               <h5>Your essay</h5>
@@ -101,6 +117,16 @@ export function AdmissionsCard(props: ScreenProps) {
           )}
           {!sea?.bound && !sea?.regularDue && (sea?.list.length ?? 0) < MAX_APPS && (
             <div className="button-wrap">
+              {grad && (
+                <select className="select small" value={program} disabled={locked} onChange={(e) => setProgram(e.target.value as GradProgram)}>
+                  {(Object.keys(GRAD_PROGRAMS) as GradProgram[]).map((p) => (
+                    <option key={p} value={p} disabled={!!programProblem(game, p)}>
+                      {GRAD_PROGRAMS[p].label}
+                      {programProblem(game, p) ? ` (${programProblem(game, p)})` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
               <select className="select small" value={pick} disabled={locked} onChange={(e) => setPick(e.target.value)}>
                 <option value="">Add a school…</option>
                 {groups.map((g) => (
@@ -109,13 +135,13 @@ export function AdmissionsCard(props: ScreenProps) {
                       .filter((c) => c.country === g && !onList.has(c.name))
                       .map((c) => (
                         <option key={c.name} value={c.name}>
-                          {c.name} · {rateText(c.rate)} · your chance {pct(oddsAt(game, c.name, 'rd', sea).p)}
+                          {c.name} · {rateText(grad ? gradRate(c.name, program) : c.rate)} · your chance {pct(oddsAt(game, c.name, 'rd', sea, grad ? program : undefined).p)}
                         </option>
                       ))}
                   </optgroup>
                 ))}
               </select>
-              <Btn {...props} action={{ type: 'adm_add', school: pick }} disabled={!pick}>
+              <Btn {...props} action={{ type: 'adm_add', school: pick, program: grad ? program : undefined }} disabled={!pick || (grad && !!programProblem(game, program))}>
                 Add to my list
               </Btn>
             </div>
@@ -135,16 +161,16 @@ export function AdmissionsCard(props: ScreenProps) {
               <tbody>
                 {sea.list.map((a) => {
                   const inf = infoOf(a.school)
-                  const o = oddsAt(game, a.school, a.round, sea)
-                  const aid = a.aid ?? aidAt(game, a.school)
+                  const o = oddsAt(game, a.school, a.round, sea, a.program)
+                  const aid = a.aid ?? aidAt(game, a.school, a.program)
                   const draft = a.status === 'draft'
                   return (
                     <tr key={a.school}>
                       <td>
                         <strong>{a.school}</strong>
                         <div className="muted">
-                          {rateText(inf.rate)}
-                          {inf.sat ? ` · SAT ${inf.sat}` : ''}
+                          {a.program ? `${GRAD_PROGRAMS[a.program].label} · ${rateText(gradRate(a.school, a.program))}` : rateText(inf.rate)}
+                          {inf.sat && !a.program ? ` · SAT ${inf.sat}` : ''}
                         </div>
                       </td>
                       <td title={o.notes.join(' · ')}>
@@ -206,8 +232,8 @@ export function AdmissionsCard(props: ScreenProps) {
                             </Btn>
                           )}
                           {a.status === 'accepted' && !enrollProblem(game) && (
-                            <Btn {...props} primary action={{ type: 'adm_enroll', school: a.school }}>
-                              {transfer ? 'Transfer here' : 'Enroll'}
+                            <Btn {...props} primary action={{ type: 'adm_enroll', school: a.school, program: a.program }}>
+                              {transfer ? 'Transfer here' : a.program ? 'Accept' : 'Enroll'}
                             </Btn>
                           )}
                         </div>
@@ -220,7 +246,7 @@ export function AdmissionsCard(props: ScreenProps) {
           )}
           {sea && sea.list.length > 0 && (
             <div className="button-wrap">
-              {!sea.earlyDone && !transfer && (
+              {!sea.earlyDone && !transfer && !grad && (
                 <Btn {...props} action={{ type: 'adm_submit', early: true }} disabled={!!early} title={early ?? 'Results come back right away (December 15th).'}>
                   Send early applications
                 </Btn>
@@ -246,7 +272,9 @@ export function AdmissionsCard(props: ScreenProps) {
                 ? `You're bound to ${sea.bound} (early decision).`
                 : decided && enrollProblem(game)
                   ? "You'll choose where to go when you graduate."
-                  : 'Early decision is binding but gives the biggest boost. Early action is a smaller boost and you can still choose. A school list should have reaches, targets and safeties.'}
+                  : grad
+                    ? 'Apply to a mix of reaches and safer programs. Decisions arrive at your next birthday.'
+                    : 'Early decision is binding but gives the biggest boost. Early action is a smaller boost and you can still choose. A school list should have reaches, targets and safeties.'}
           </p>
         </>
       )}
@@ -311,6 +339,90 @@ export function KidCollegeRow(props: ScreenProps & { c: Relative }) {
             {plan.gifts?.[plan.dream] ? ` (gave ${compact(plan.gifts[plan.dream])})` : ''}
           </Btn>
         </>
+      )}
+    </div>
+  )
+}
+
+/** Grad school in progress (or just finished): what the program is putting you through. */
+export function GradSchoolCard(props: ScreenProps) {
+  const { game, run, locked } = props
+  const ed = game.education
+  const g = ed.grad
+  if (!g || (g.done && !g.offer)) return null
+  const prog = GRAD_PROGRAMS[g.program]
+  const inProgram = ed.stage === 'grad_school'
+  return (
+    <div className="info-card span-3">
+      <h4>
+        {prog.label} · {g.school}
+      </h4>
+      <p className="small">
+        {inProgram ? `Year ${ed.yearsInStage + 1}${g.program === 'phd' ? ' (most finish in 5 to 6)' : ` of ${GRAD_YEARS[g.program]}`}` : 'Finished'}
+        {g.program === 'phd' ? ` · stipend ${compact(g.stipend ?? 0)}/yr · ${g.pubs ?? 0} papers · dissertation ${g.dissertation ?? 0}%` : g.tuition ? ` · tuition ${compact(g.tuition)}/yr` : ' · tuition covered'}
+        {g.advisor ? ` · advisor ${g.advisor.name} (${ADVISORS[g.advisor.kind].label.toLowerCase()})` : ''}
+        {g.quals ? ` · quals ${g.quals}` : ''}
+        {g.rank ? ` · top ${g.rank}% of the class` : ''}
+        {g.summer ? ` · summer at ${g.summer}` : ''}
+        {g.step1 ? ` · Step 1 ${g.step1}` : ''}
+        {g.step2 ? ` · Step 2 CK ${g.step2}` : ''}
+        {g.match ? ` · matched: ${g.match}` : ''}
+      </p>
+      {inProgram && (
+        <div className="button-wrap">
+          {g.program === 'phd' && !g.advisor && ed.yearsInStage < 2 && (
+            <>
+              {(Object.keys(ADVISORS) as AdvisorKind[]).map((k) => (
+                <Btn key={k} {...props} action={{ type: 'grad_advisor', kind: k }} title={ADVISORS[k].blurb}>
+                  Join {ADVISORS[k].label.toLowerCase()}
+                </Btn>
+              ))}
+            </>
+          )}
+          {g.program === 'phd' && (
+            <Btn {...props} action={{ type: 'grad_push' }} disabled={!!g.push} title="More papers and faster dissertation progress, at a cost to your happiness and health.">
+              {g.push ? 'Living in the lab this year' : 'Push hard on research'}
+            </Btn>
+          )}
+          <Btn {...props} action={{ type: 'grad_teach' }}>
+            Teach a section ({compact(TA_PAY)})
+          </Btn>
+          {g.program === 'medicine' && !specialtyProblem(game) && (
+            <select className="select small" value={g.specialty ?? ''} disabled={locked} onChange={(e) => run({ type: 'grad_specialty', specialty: e.target.value as Specialty })}>
+              <option value="" disabled>
+                Choose a specialty…
+              </option>
+              {(Object.keys(SPECIALTIES) as Specialty[]).map((k) => (
+                <option key={k} value={k}>
+                  {SPECIALTIES[k].label} (Step 2 around {SPECIALTIES[k].need}+)
+                </option>
+              ))}
+            </select>
+          )}
+          {canMasterOut(game) && (
+            <Btn {...props} action={{ type: 'grad_master_out' }}>
+              Leave with a master’s
+            </Btn>
+          )}
+        </div>
+      )}
+      {g.offer && !inProgram && (
+        <div className="button-wrap">
+          <span className="small">
+            Offer: {g.offer.kind === 'tenure' ? `tenure-track assistant professor at ${g.offer.where}` : g.offer.kind === 'postdoc' ? `postdoc at ${g.offer.where}` : `research scientist at ${g.offer.where}`}
+          </span>
+          <Btn {...props} primary action={{ type: 'grad_accept' }}>
+            Accept the job
+          </Btn>
+        </div>
+      )}
+      {g.honors.length > 0 && <p className="small">Milestones: {g.honors.join(' · ')}</p>}
+      {g.log.length > 1 && (
+        <ul className="small plain-list muted">
+          {g.log.slice(-6).map((l, i) => (
+            <li key={i}>{l}</li>
+          ))}
+        </ul>
       )}
     </div>
   )

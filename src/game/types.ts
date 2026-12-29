@@ -18,6 +18,7 @@ import type { Case } from './courts'
 import type { Military } from './military'
 import type { KidLife, Support } from './family'
 import type { AppSeason, KidCollegePlan } from './admissions'
+import type { GradLife } from './gradschool'
 import type { Retirement } from './retirement'
 import type { Govern } from './politics'
 import type { Licenses } from './licenses'
@@ -203,6 +204,8 @@ export interface Education {
   tuition?: number
   /** A redshirt year pushes graduation back a year. */
   extraYear?: number
+  /** Graduate school at a real school: milestones and what it led to (kept after you finish). */
+  grad?: GradLife
 }
 
 // ---------- Work & money ----------

@@ -8,6 +8,7 @@ import type { Club, CollegeTier, Degree, GameState, GradProgram, Major, Outcome,
 import { schoolFor, stableSchool } from './schoolnames'
 import { admissionsTick, aidAt, aidText, closeSeason, oddsAt, rescind } from './admissions'
 import { schoolInfo } from './collegedata'
+import { gradYear } from './gradschool'
 import { addLog, aOrAn, clamp, createPerson, fmtMoney, newId, people, spouseOrPartner } from './util'
 
 export const MAJORS: Record<Major, string> = {
@@ -312,18 +313,28 @@ export function schoolTick(s: GameState, rng: Rng) {
         if (!community && ed.major === 'kinesiology') s.stats.health = clamp(s.stats.health + 5)
       } else {
         addLog(s, 'You flunked out of university without a degree.', 'bad')
+        rescind(s)
         s.stats.happiness = clamp(s.stats.happiness - 10)
       }
       ed.tuitionPlan = undefined
     }
   } else if (ed.stage === 'grad_school' && ed.gradProgram) {
     const prog = GRAD_PROGRAMS[ed.gradProgram]
-    if (ed.yearsInStage < prog.years) payTuition(s, prog.tuition)
-    if (ed.yearsInStage >= prog.years) {
+    const g = ed.grad && !ed.grad.done && ed.grad.program === ed.gradProgram ? ed.grad : undefined
+    const result = g ? gradYear(s, rng, g) : ed.yearsInStage >= prog.years ? 'done' : null
+    if (result === null && ed.yearsInStage < (g ? 8 : prog.years)) payTuition(s, g ? g.tuition : prog.tuition)
+    if (result === 'out') {
+      if (!ed.degrees.includes('masters')) ed.degrees.push('masters')
+      if (g) g.done = true
       ed.stage = null
-      if (ed.grades >= 35) {
+      ed.gradProgram = undefined
+      ed.tuitionPlan = undefined
+    } else if (result === 'done') {
+      ed.stage = null
+      if (ed.grades >= 35 || g) {
         ed.degrees.push(prog.degree)
-        addLog(s, `You graduated from ${prog.label}!`, 'good')
+        if (g) g.done = true
+        addLog(s, `You graduated from ${g ? `${g.school}: ` : ''}${prog.label}!`, 'good')
         s.stats.happiness = clamp(s.stats.happiness + 10)
       } else {
         addLog(s, `You failed out of ${prog.label}.`, 'bad')

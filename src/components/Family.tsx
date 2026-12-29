@@ -1,3 +1,4 @@
+import { KidCollegeRow } from './Admissions'
 import { useState } from 'react'
 import { AmountPick } from './AmountPick'
 import { EXEC_ROLES, execTitle } from '../game/business'
@@ -87,6 +88,7 @@ export function FamilyPanel(props: PanelProps) {
           <div key={c.id} className="loan-row">
             <span className="small">
               {c.firstName}, {c.age}
+              {c.college ? <span className="muted"> · {c.college}</span> : null}
             </span>
             {c.age <= 22 && !game.flags[`college_paid_${c.id}`] && (
               <Btn {...props} action={{ type: 'kid_college', personId: c.id }} disabled={game.money < 120_000}>
@@ -186,6 +188,7 @@ export function FamilyPanel(props: PanelProps) {
                   )}
                 </div>
               )}
+              {c.age >= 14 && !away && <KidCollegeRow {...props} c={c} />}
             </div>
           )
         })}

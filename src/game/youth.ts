@@ -8,6 +8,8 @@ import type { GameState, Outcome, Relative } from './types'
 import { addLog, clamp, fmtMoney, newId } from './util'
 import { chessPro, collegeOf, hasDegree } from './school'
 import { ELITE_US, stableSchool } from './schoolnames'
+import { fullName, sameSchool } from './collegedata'
+import { aidAt, tierOfSchool } from './admissions'
 
 // Youth and college sports the way they really go: rec league, middle school, JV and varsity, travel and
 // AAU ball, state playoffs, All-State teams, recruiting stars and national rankings, college offers with
@@ -138,6 +140,23 @@ export interface SeasonLine {
   stats: string
   awards: string[]
   starter: boolean
+  /** College: where you sat on the depth chart. */
+  role?: Role
+}
+
+export type Role = 'star' | 'starter' | 'rotation' | 'bench' | 'redshirt'
+export const ROLE_LABELS: Record<Role, string> = { star: 'Star', starter: 'Starter', rotation: 'Rotation player', bench: 'Bench', redshirt: 'Redshirt' }
+const ROLE_BAR: Record<Tier, number> = { blue: 66, power: 60, mid: 52, small: 42 }
+/** Your spot on a college depth chart: the bar is higher at better programs, and freshmen start a step behind. */
+export function collegeRole(skill: number, tier: Tier, seasons: number): Exclude<Role, 'redshirt'> {
+  const bar = ROLE_BAR[tier] + (seasons === 0 ? 3 : 0)
+  return skill >= bar + 14 ? 'star' : skill >= bar ? 'starter' : skill >= bar - 8 ? 'rotation' : 'bench'
+}
+const NIL_ROLE: Record<Role, number> = { star: 4, starter: 1.5, rotation: 0.5, bench: 0.15, redshirt: 0.1 }
+const NIL_PROGRAM: Record<Tier, number> = { blue: 150_000, power: 60_000, mid: 15_000, small: 0 }
+/** What a collective pays a college player a year, by program, role, awards and position. */
+export function nilFor(role: Role, tier: Tier, awards: string[], pos?: string) {
+  return Math.round((NIL_PROGRAM[tier] * NIL_ROLE[role] * (awards.some((a) => a.includes('All-American')) ? 2 : 1) * (pos === 'QB' || pos === 'PG' ? 1.8 : 1)) / 1000) * 1000
 }
 
 export interface Offer {
@@ -164,6 +183,16 @@ export interface YouthCareer {
   showcase?: number
   /** Chess: norms toward IM and GM. */
   norms?: number
+  /** College seasons played: four years of eligibility. */
+  elig?: number
+  /** Redshirt: 'planned' sits out next season, 'used' once it's spent. */
+  redshirt?: 'planned' | 'used'
+  /** In the transfer portal: the offers are from programs that want you to transfer. */
+  portal?: boolean
+  /** Official visits taken as a recruit (five at most, like the NCAA rule). */
+  visits?: string[]
+  /** Your spot on your college depth chart. */
+  role?: Role
 }
 
 export const newCareer = (rng: Rng, sport: AthSport, city: string): YouthCareer => ({
@@ -386,8 +415,13 @@ export interface Player {
  */
 export function playSeason(s: GameState, rng: Rng, p: Player, age: number, perf: number, college: boolean): { line: SeasonLine; title: boolean } {
   const y = p.y
-  // Walk-ons play for the state school.
-  if (college && !y.college) y.college = { name: `${stateOf(cityOf(s))?.name ?? 'State'} State`, tier: 'mid', strength: rng.int(55, 68) }
+  // Walk-ons play for their own school (or the state school, for kids).
+  if (college && !y.college) {
+    const mine = p.who === 'You' && s.education.stage === 'university' ? mySchool(s) : undefined
+    const tier = mine ? programTier(p.sport, mine) : undefined
+    const [lo, hi] = TIER_STRENGTH[tier ?? 'mid']
+    y.college = mine ? { name: mine, tier: tier ?? 'small', strength: tier ? rng.int(lo, hi) : rng.int(35, 50) } : { name: `${stateOf(cityOf(s))?.name ?? 'State'} State`, tier: 'mid', strength: rng.int(55, 68) }
+  }
   const level = levelFor(p.sport, age, p.skill, college)
   const team = college ? (y.college?.name ?? 'Your college') : level === 'rec' ? `${cityOf(s).name} rec league` : level === 'middle' ? `${y.school.name.replace(' High', '')} Middle` : y.school.name
   const strength = college ? (y.college?.strength ?? 55) : level === 'rec' || level === 'middle' ? 50 : y.school.strength - (level === 'jv' ? 10 : 0)
@@ -396,7 +430,8 @@ export function playSeason(s: GameState, rng: Rng, p: Player, age: number, perf:
   const state = stateOf(cityOf(s))?.name ?? 'State'
   let title = false
   let line: SeasonLine
-  const starter = college ? p.skill >= 58 || (y.college?.tier === 'small' && p.skill >= 45) : level !== 'varsity' || p.skill >= 42
+  const role = college && isTeam(p.sport) ? collegeRole(p.skill, y.college?.tier ?? 'mid', y.elig ?? 0) : undefined
+  const starter = college ? (role ? role === 'star' || role === 'starter' : true) : level !== 'varsity' || p.skill >= 42
   // College is a step up: the same player looks worse against better players.
   const rel = college ? perf - 12 + (y.college ? (70 - y.college.strength) / 3 : 0) : perf
   if (isTeam(p.sport)) {
@@ -427,7 +462,11 @@ export function playSeason(s: GameState, rng: Rng, p: Player, age: number, perf:
     if (y.club && !college && age >= 12 && rng.chance(((CLUBS[y.club].strength + rel) / 200) * (y.club === 'elite' ? 0.22 : 0.08))) trophies.push(`${NATIONALS[p.sport]}, ${Math.min(17, age)}U`)
     const pos = y.position ?? Object.keys(POSITIONS[p.sport])[0]
     const mult = { rec: 0.55, middle: 0.7, jv: 0.85, varsity: 1, college: 1 }[level]
-    const stats = starter ? statLine(p.sport, pos, rel, games, rng, mult) : `Off the bench: ${statLine(p.sport, pos, rel * 0.4, games, rng, mult)}`
+    const stats = starter
+      ? statLine(p.sport, pos, rel, games, rng, mult)
+      : role === 'rotation'
+        ? `Rotation: ${statLine(p.sport, pos, rel * 0.7, games, rng, mult)}`
+        : `Off the bench: ${statLine(p.sport, pos, rel * 0.4, games, rng, mult)}`
     if (starter) {
       if (level === 'varsity') {
         if (rel >= 72 && rng.chance(0.6)) awards.push('Team MVP')
@@ -445,7 +484,12 @@ export function playSeason(s: GameState, rng: Rng, p: Player, age: number, perf:
         if (skill && rel >= 89 && w / games >= 0.72 && rng.chance(0.35)) awards.push(NATIONAL_AWARD[p.sport])
       } else if (rel >= 68 && rng.chance(0.5)) awards.push('League MVP')
     }
-    line = { age, level, team, w, l, finish, stats, awards, starter }
+    line = { age, level, team, w, l, finish, stats, awards, starter, role }
+    if (college && role) {
+      y.role = role
+      // The collective pays for what you did, not what you were as a recruit.
+      if (y.college) y.nil = Math.max(Math.round(((y.nil ?? 0) * 0.85) / 1000) * 1000, nilFor(role, y.college.tier, awards, pos))
+    }
   } else {
     // Individual sports: junior and college tournaments, rankings instead of a record.
     const wins = Math.max(0, Math.round((rel - 45) / 10 + rng.int(-1, 2)))
@@ -463,6 +507,7 @@ export function playSeason(s: GameState, rng: Rng, p: Player, age: number, perf:
     finish += `, ${chess ? 'rated' : 'ranked'} ${chess ? elo(p.skill) : `#${nationalRank(recruitScore(p.skill, Math.min(age, 17), y.exposure))} nationally`}`
     line = { age, level, team: college ? team : J.team, finish, stats: '', awards, starter: true }
   }
+  if (college) y.elig = (y.elig ?? 0) + 1
   for (const t of trophies) y.trophies.push(`${t} (${age})`)
   for (const a of awards) y.awards.push(`${a} (${age})`)
   if (
@@ -658,7 +703,7 @@ export function commitProblem(s: GameState, school: string): string | null {
   if ((a?.stage === 'pro' || a?.stage === 'retired') && !chessPro(s)) return 'Pros can’t play college sports.'
   if (hasDegree(s, 'bachelor') && !(a?.sport === 'chess' && s.education.stage === 'grad_school')) return 'You already have a degree.'
   // Chess players can transfer to a program that offers them; other sports are locked in once they play in college.
-  if (y.college && a?.stage === 'college' && a.sport !== 'chess') return 'You already play in college.'
+  if (y.college && a?.stage === 'college' && a.sport !== 'chess' && !y.portal) return 'You already play in college. Enter the transfer portal to move.'
   return null
 }
 
@@ -710,21 +755,158 @@ export function signOffer(s: GameState, rng: Rng, school: string): Outcome | nul
 export function commit(s: GameState, rng: Rng, school: string): Outcome | null {
   if (commitProblem(s, school)) return null
   const o = s.athlete!.youth!.offers!.find((x) => x.school === school)!
+  const portal = !!s.athlete!.youth!.portal
   return {
     text: enrolled(s)
-      ? `You transferred to ${school}${fullRide(s, o) ? ' on a full scholarship. They pay your tuition from now on' : ''}. You'll play on their team this season.`
+      ? `You ${portal ? 'left the portal and ' : ''}transferred to ${school}${fullRide(s, o) ? ' on a full scholarship. They pay your tuition from now on' : ''}. You'll play on their team this season.${o.nil ? ` NIL: about ${fmtMoney(o.nil)} a year.` : ''}`
       : `You committed to ${school}! ${o.nil ? `Their NIL collective will pay you about ${fmtMoney(o.nil)} a year. ` : ''}Enroll in university to play for them.`,
     tone: 'good',
     stats: { happiness: 12 },
     apply: (g) => {
-      commitTo(g.athlete!.youth!, rng, school)
+      const y = g.athlete!.youth!
+      commitTo(y, rng, school)
       g.athlete!.scholarship = fullRide(g, o)
       if (enrolled(g)) {
-        g.education.school = school
-        if (g.education.college !== 'elite' && g.education.college !== 'state') g.education.college = isEliteSchool(school) ? 'elite' : 'state'
+        const full = fullName(school)
+        g.education.school = full
+        g.education.college = tierOfSchool(full)
+        g.education.tuition = g.athlete!.scholarship ? 0 : aidAt(g, full).net
         if (g.athlete!.scholarship) g.education.tuitionPlan = 'scholarship'
+        else if (g.education.tuitionPlan === 'scholarship') g.education.tuitionPlan = 'loans'
+        delete y.portal
+        delete y.role
+        y.offers = []
       }
       g.renown.fame = clamp(g.renown.fame + (o.tier === 'blue' ? 2 : 0))
+    },
+  }
+}
+
+/** The program a school fields in your sport, if it's on the recruiting map. */
+export function programTier(sport: AthSport, school: string): Tier | undefined {
+  const key = sport === 'chess' ? 'chess' : (sport as keyof typeof COLLEGES)
+  const list = COLLEGES[key]
+  if (!list) return undefined
+  for (const tier of ['blue', 'power', 'mid', 'small'] as Tier[]) if (list[tier].some((n) => sameSchool(n, school))) return tier
+  return undefined
+}
+
+// ---------- College: redshirts, the transfer portal, official visits ----------
+
+export function redshirtProblem(s: GameState): string | null {
+  const a = s.athlete
+  const y = a?.youth
+  if (!a || !y || a.stage !== 'college' || a.sport === 'chess') return 'Only for college athletes.'
+  if (y.redshirt === 'used') return 'You already used your redshirt year.'
+  if ((y.elig ?? 0) >= 4) return 'No eligibility left.'
+  return null
+}
+
+/** Sit out next season: practice all year, keep a year of eligibility, graduate a year later. */
+export function redshirt(s: GameState): Outcome | null {
+  if (redshirtProblem(s)) return null
+  const y = s.athlete!.youth!
+  if (y.redshirt === 'planned') return { text: "You told the coaches you'll play this season after all.", tone: 'neutral', apply: (g) => void delete g.athlete!.youth!.redshirt }
+  return {
+    text: "You'll redshirt this season: practice with the team, don't play, keep the year of eligibility. You'll graduate a year later.",
+    tone: 'neutral',
+    apply: (g) => void (g.athlete!.youth!.redshirt = 'planned'),
+  }
+}
+
+export function portalProblem(s: GameState): string | null {
+  const a = s.athlete
+  const y = a?.youth
+  if (!a || !y || a.stage !== 'college' || !isTeam(a.sport)) return 'Only for college team-sport athletes.'
+  if (!y.college) return 'Join a college team first.'
+  if (y.portal) return "You're already in the portal."
+  if ((y.elig ?? 0) >= 4) return 'No eligibility left.'
+  if (!y.history.some((l) => l.level === 'college' && l.team === y.college!.name)) return 'Play a season there first.'
+  return null
+}
+
+/** Enter the transfer portal: programs that want you make offers. Your coach knows you're looking. */
+export function enterPortal(s: GameState, rng: Rng): Outcome | null {
+  if (portalProblem(s)) return null
+  const a = s.athlete!
+  const y = a.youth!
+  const last = [...y.history].reverse().find((l) => l.level === 'college')
+  const awards = last?.awards ?? []
+  const tiers: Tier[] = a.skill >= 74 ? ['blue', 'blue', 'power'] : a.skill >= 66 ? ['blue', 'power', 'power', 'mid'] : a.skill >= 58 ? ['power', 'mid', 'mid'] : a.skill >= 50 ? ['mid', 'small'] : ['small']
+  const count = rng.int(1, 3) + (awards.length ? 2 : 0) + (a.skill >= 66 ? 2 : 0)
+  const key = a.sport as TeamSport
+  const offers: Offer[] = []
+  for (let i = 0; i < count; i++) {
+    const tier = rng.pick(tiers)
+    const school = rng.pick(COLLEGES[key][tier])
+    if (offers.some((o) => o.school === school) || sameSchool(school, y.college!.name)) continue
+    const nil = Math.round((nilFor(collegeRole(a.skill, tier, 1), tier, awards, y.position) * rng.float(0.9, 1.4)) / 1000) * 1000
+    offers.push({ school, tier, nil })
+  }
+  offers.sort((x, z) => ['blue', 'power', 'mid', 'small'].indexOf(x.tier) - ['blue', 'power', 'mid', 'small'].indexOf(z.tier) || z.nil - x.nil)
+  return {
+    text: offers.length
+      ? `You entered the transfer portal. ${offers.length} program${offers.length === 1 ? '' : 's'} reached out within a week, led by ${offers[0].school}.`
+      : 'You entered the transfer portal. Nobody called.',
+    tone: offers.length ? 'good' : 'bad',
+    apply: (g) => {
+      const x = g.athlete!.youth!
+      x.portal = true
+      x.offers = offers
+      mail(g, 'NCAA Transfer Portal', 'You are in the portal', offers.length ? offers.map((o) => `${o.school} (${TIER_LABEL[o.tier]})${o.nil ? `: NIL about ${fmtMoney(o.nil)}/yr` : ''}`).join('\n') : 'No offers yet.', offers.length ? 'good' : 'neutral')
+    },
+  }
+}
+
+/** Pull your name out of the portal. Your coach may or may not keep your scholarship. */
+export function leavePortal(s: GameState, rng: Rng): Outcome | null {
+  const y = s.athlete?.youth
+  if (!y?.portal || !y.college) return null
+  const keep = !s.athlete!.scholarship || rng.chance(0.65)
+  return {
+    text: keep ? `You withdrew from the portal and stayed at ${y.college.name}.` : `You withdrew from the portal. ${y.college.name} kept you on the team but gave your scholarship to someone else.`,
+    tone: keep ? 'neutral' : 'bad',
+    apply: (g) => {
+      const x = g.athlete!.youth!
+      delete x.portal
+      x.offers = []
+      if (!keep) {
+        g.athlete!.scholarship = false
+        if (g.education.tuitionPlan === 'scholarship') g.education.tuitionPlan = 'loans'
+        g.education.tuition = aidAt(g, mySchool(g)).net
+      }
+    },
+  }
+}
+
+export const MAX_VISITS = 5
+export function visitProblem(s: GameState, school: string): string | null {
+  const a = s.athlete
+  const y = a?.youth
+  if (!a || !y || a.stage !== 'school') return 'Only for high school recruits.'
+  if (s.character.age < 16) return 'Official visits start junior year.'
+  if (!y.offers?.some((o) => o.school === school)) return 'No offer from them.'
+  if (y.visits?.includes(school)) return 'Already visited.'
+  if ((y.visits?.length ?? 0) >= MAX_VISITS) return `${MAX_VISITS} official visits at most.`
+  return null
+}
+
+/** An official visit: the school pays, the coaches sell you, and you see if it fits. */
+export function officialVisit(s: GameState, rng: Rng, school: string): Outcome | null {
+  if (visitProblem(s, school)) return null
+  const fit = rng.chance(0.6)
+  const host = rng.pick(['the starting quarterback', 'a team captain', 'two freshmen on the team', 'last year’s top recruit'])
+  return {
+    text: fit
+      ? `Official visit to ${school}: you stayed with ${host}, sat in the locker room and met the head coach. It felt like home. Their collective sweetened the NIL offer.`
+      : `Official visit to ${school}: the facilities were great, but you didn't click with the coaches.`,
+    tone: fit ? 'good' : 'neutral',
+    stats: { happiness: fit ? 4 : 0 },
+    apply: (g) => {
+      const y = g.athlete!.youth!
+      y.visits = [...(y.visits ?? []), school]
+      const o = y.offers!.find((x) => x.school === school)!
+      if (fit) o.nil = Math.round((o.nil * 1.2) / 1000) * 1000
     },
   }
 }
@@ -1229,6 +1411,10 @@ export type YouthAction =
   | { type: 'youth_commit'; school: string }
   | { type: 'youth_chess_team' }
   | { type: 'youth_position'; position: string }
+  | { type: 'youth_redshirt' }
+  | { type: 'youth_portal' }
+  | { type: 'youth_portal_leave' }
+  | { type: 'youth_visit'; school: string }
   | { type: 'kid_sport'; personId: string; sport: AthSport }
   | { type: 'kid_set'; personId: string; club?: ClubTier | null; coach?: CoachTier | null; quit?: boolean }
   | { type: 'kid_transfer'; personId: string }
@@ -1247,6 +1433,10 @@ export const YOUTH_TYPES = [
   'youth_commit',
   'youth_chess_team',
   'youth_position',
+  'youth_redshirt',
+  'youth_portal',
+  'youth_portal_leave',
+  'youth_visit',
   'kid_sport',
   'kid_set',
   'kid_transfer',
@@ -1277,6 +1467,14 @@ export function youthAction(s: GameState, rng: Rng, a: YouthAction): Outcome | n
       return joinChessTeam(s, rng)
     case 'youth_position':
       return setPosition(s, a.position)
+    case 'youth_redshirt':
+      return redshirt(s)
+    case 'youth_portal':
+      return enterPortal(s, rng)
+    case 'youth_portal_leave':
+      return leavePortal(s, rng)
+    case 'youth_visit':
+      return officialVisit(s, rng, a.school)
     case 'kid_sport':
       return kidStart(s, rng, a.personId, a.sport)
     case 'kid_set':
@@ -1299,7 +1497,9 @@ export function youthAction(s: GameState, rng: Rng, a: YouthAction): Outcome | n
 }
 
 export const youthKey = (a: YouthAction): string | null =>
-  a.type === 'youth_showcase'
+  a.type === 'youth_portal'
+    ? 'youth_portal'
+    : a.type === 'youth_showcase'
     ? 'youth_showcase'
     : a.type === 'youth_transfer'
       ? 'youth_transfer'

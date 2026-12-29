@@ -10,7 +10,7 @@ import { addLog, aOrAn, clamp, fmtMoney } from './util'
 import { cityOf } from './places'
 import { CHESS_TITLES, TITLE_NEEDS, newStyle, ratingsOf, titleYear, type ChessStyle, type ChessTitle } from './chess'
 import { chessYearOf, fedFor, myRatings } from './chessworld'
-import { chessCollegeYear, newCareer, playSeason, proSeason, youthGrowth, type YouthCareer } from './youth'
+import { chessCollegeYear, mySchool, newCareer, playSeason, proSeason, youthGrowth, type YouthCareer } from './youth'
 import { isAllStar, isMvp, seasonAwards } from './proawards'
 import {
   SCHEDULES,
@@ -460,6 +460,13 @@ export function athleteTick(s: GameState, rng: Rng): number {
     a.injured -= 1
     if (a.injured <= 0) delete a.injured
     a.lastSeason = 'Missed the season injured.'
+    // A college player who misses the year gets a medical redshirt: the season doesn't count.
+    if (a.stage === 'college' && a.youth && a.youth.redshirt !== 'used' && a.sport !== 'chess') {
+      a.youth.redshirt = 'used'
+      s.education.extraYear = 1
+      a.lastSeason = 'Missed the season injured (medical redshirt: the year doesn’t count against your eligibility).'
+      addLog(s, 'You got a medical redshirt. You keep the year of eligibility and graduate a year later.', 'neutral')
+    }
     if (a.stage === 'pro') (a.proHistory ??= []).push({ age, team: a.team ?? '', finish: 'Missed the season injured', awards: [], pay: (a.contract?.salary ?? 0) + a.endorsements })
     dealsYear(s, rng, a)
     a.costs = agentFees(a, a.contract?.salary ?? 0, a.endorsements)
@@ -494,6 +501,21 @@ export function athleteTick(s: GameState, rng: Rng): number {
   if (a.stage === 'school' || a.stage === 'college') {
     const college = a.stage === 'college'
     a.youth ??= newCareer(rng, a.sport, cityOf(s).name)
+    const y = a.youth
+    // Redshirt year: practice with the team, play no games, keep the year of eligibility.
+    if (college && y.redshirt === 'planned') {
+      y.redshirt = 'used'
+      s.education.extraYear = 1
+      a.skill = clamp(a.skill + 2)
+      y.role = 'redshirt'
+      y.history.push({ age, level: 'college', team: y.college?.name ?? mySchool(s), finish: 'Redshirted: practiced all year, kept a year of eligibility', stats: '', awards: [], starter: false, role: 'redshirt' })
+      a.lastSeason = 'Redshirt year.'
+      return y.nil ? Math.round(y.nil * 0.5) : 0
+    }
+    if (college && (y.elig ?? 0) >= 4) {
+      a.lastSeason = 'Out of college eligibility.'
+      return 0
+    }
     const offersBefore = a.youth.offers?.length ?? 0
     const { line, title } = playSeason(s, rng, { sport: a.sport, skill: a.skill, y: a.youth, who: 'You', rating: a.cw?.c }, age, perf, college)
     if (title) {

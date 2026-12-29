@@ -17,6 +17,7 @@ import type { Feed } from './feed'
 import type { Case } from './courts'
 import type { Military } from './military'
 import type { KidLife, Support } from './family'
+import type { AppSeason, KidCollegePlan } from './admissions'
 import type { Retirement } from './retirement'
 import type { Govern } from './politics'
 import type { Licenses } from './licenses'
@@ -83,6 +84,10 @@ export interface Relative extends Person {
   exWas?: 'partner' | 'spouse'
   /** You blocked them: they can't reach you. */
   blocked?: boolean
+  /** For your kids: the college they went to. */
+  college?: string
+  /** For your kids in high school: their dream school, essay help and your gifts. */
+  collegePlan?: KidCollegePlan
   /** The biggest things between you, from their side. */
   memories?: Memory[]
   /** You've learned their love language (partners and spouses). */
@@ -190,6 +195,14 @@ export interface Education {
   /** University extras. */
   greek?: boolean
   internships?: number
+  /** This year's college application season (see admissions.ts). */
+  apps?: AppSeason
+  /** How each past application season went, one line per season. */
+  admits?: string[]
+  /** What you pay a year at your college after aid. Missing: the tier's usual price. */
+  tuition?: number
+  /** A redshirt year pushes graduation back a year. */
+  extraYear?: number
 }
 
 // ---------- Work & money ----------
@@ -1079,6 +1092,8 @@ export interface Ancestor {
   occupation: string
   netWorth: number
   fame: number
+  /** The college they went to, for legacy admissions. */
+  school?: string
 }
 
 /** The family line across lives. */

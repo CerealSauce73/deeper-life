@@ -48,6 +48,7 @@ import {
 import { schoolFor } from '../game/schoolnames'
 import { ATH_NAMES, ATH_SPORTS, isSolo, type AthSport } from '../game/athlete'
 import { useState } from 'react'
+import { AdmissionsCard } from './Admissions'
 import type { LifestyleView } from './Lifestyle'
 import { FamilyTree } from './Legacy'
 import type { UnderworldView } from './Underworld'
@@ -145,6 +146,7 @@ export function SchoolPanel(props: PanelProps) {
   return (
     <div className="panel-grid three">
       {k12 && game.classes && <ClassesCard {...props} />}
+      <AdmissionsCard {...props} />
       <div className="info-card">
         <h4>{ed.stage ? (uni ? collegeName(game) : STAGE_LABELS[ed.stage]) : 'Not in school'}</h4>
         {ed.stage ? (

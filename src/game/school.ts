@@ -5,6 +5,7 @@ import type { Rng } from './rng'
 import { trainSkill } from './showbiz'
 import { askParents, mustAsk } from './parents'
 import type { Club, CollegeTier, Degree, GameState, GradProgram, Major, Outcome, SchoolStage, TuitionPlan } from './types'
+import { schoolFor } from './schoolnames'
 import { addLog, aOrAn, clamp, createPerson, fmtMoney, newId, people, spouseOrPartner } from './util'
 
 export const MAJORS: Record<Major, string> = {
@@ -91,6 +92,10 @@ export const COLLEGES: Record<CollegeTier, { label: string; years: number; tuiti
 /** Online college and a master's can be done part-time while you keep working. */
 export const studyingPartTime = (s: GameState) => (s.education.stage === 'university' && collegeOf(s) === 'online') || (s.education.stage === 'grad_school' && s.education.gradProgram === 'masters')
 export const collegeOf = (s: GameState): CollegeTier => s.education.college ?? 'state'
+/** The name of the college you go to (or went to): the real name when the save has one. */
+export const collegeName = (s: GameState) => s.education.school ?? COLLEGES[collegeOf(s)].label
+/** A chess player who turned pro still plays for their university: real college teams are full of titled pros. */
+export const chessPro = (s: GameState) => s.athlete?.sport === 'chess' && s.athlete.stage === 'pro'
 /** Tuition for the college you're at (or applying to). */
 export const tuitionOf = (s: GameState, tier: CollegeTier = collegeOf(s)) => COLLEGES[tier].tuition
 
@@ -342,60 +347,70 @@ export function admissionChance(s: GameState, tier: CollegeTier = 'state'): numb
   return tier === 'elite' ? Math.min(0.8, Math.max(0.01, (score - 78) / 45)) : Math.min(0.95, Math.max(0.1, (score - 20) / 60))
 }
 
-export function applyToUniversity(s: GameState, rng: Rng, tier: CollegeTier = 'state'): Outcome | null {
+export function applyToUniversity(s: GameState, rng: Rng, tier: CollegeTier = 'state', school?: string): Outcome | null {
   if (!canApplyUniversity(s) || (tier === 'community' && (hasDegree(s, 'associate') || hasDegree(s, 'bachelor')))) return null
   const col = COLLEGES[tier]
+  const name = school ?? schoolFor(s, tier)
   if (tier === 'community' || tier === 'online') {
     return {
-      text: tier === 'online' ? 'You enrolled in an online university. Classes are at night.' : 'You signed up for community college.',
+      text: tier === 'online' ? `You enrolled online at ${name}. Classes are at night.` : `You signed up for classes at ${name}.`,
       tone: 'neutral',
-      apply: (g) => void (g.flags.college_offer = tier),
+      apply: (g) => {
+        g.flags.college_offer = tier
+        g.flags.college_school = name
+      },
       next: 'pick_major',
     }
   }
-  // A recruit who committed to a program gets in through athletics: no admissions gamble.
+  // A recruit who committed to a program gets in through athletics: no admissions gamble. Chess pros still play college chess.
   const recruit = s.athlete?.youth?.college
-  if (recruit && !hasDegree(s, 'bachelor') && s.athlete!.stage !== 'pro' && s.athlete!.stage !== 'retired') {
+  if (recruit && (!school || school === recruit.name) && !hasDegree(s, 'bachelor') && ((s.athlete!.stage !== 'pro' && s.athlete!.stage !== 'retired') || chessPro(s))) {
     const full = !!s.athlete!.scholarship
+    const chess = s.athlete!.sport === 'chess'
     return {
-      text: `${recruit.name} admitted you as a recruited athlete${full ? ', on a full athletic scholarship' : ''}!`,
+      text: `${recruit.name} admitted you as a recruited ${chess ? 'chess player' : 'athlete'}${full ? `, on a full ${chess ? 'chess' : 'athletic'} scholarship` : ''}!`,
       tone: 'good',
       stats: { happiness: 10 },
       apply: (g) => {
         g.flags.college_offer = tier
-        mail(g, `${recruit.name} Athletics`, 'Welcome to the team', `Your admission as a recruited athlete is confirmed.${full ? ' Your athletic scholarship covers tuition, room and board.' : ''}`, 'good')
+        g.flags.college_school = recruit.name
+        mail(g, `${recruit.name} Athletics`, 'Welcome to the team', `Your admission as a recruited athlete is confirmed.${full ? ' Your scholarship covers tuition, room and board.' : ''}`, 'good')
       },
       next: 'pick_major',
     }
   }
   return rng.chance(admissionChance(s, tier))
     ? {
-        text: `You were accepted to ${tier === 'elite' ? 'an elite university' : 'a state university'}!`,
+        text: `You were accepted to ${name}!`,
         tone: 'good',
         stats: { happiness: tier === 'elite' ? 12 : 6 },
         apply: (g) => {
           g.flags.college_offer = tier
-          mail(g, 'Office of Admissions', 'Congratulations!', `We are delighted to offer you a place at our ${col.label.toLowerCase()}. Tuition is ${fmtMoney(col.tuition)} a year.`, 'good')
+          g.flags.college_school = name
+          mail(g, `${name} Admissions`, 'Congratulations!', `We are delighted to offer you a place at ${name}. Tuition is ${fmtMoney(col.tuition)} a year.`, 'good')
         },
         next: 'pick_major',
       }
     : {
-        text: `${tier === 'elite' ? 'The elite university' : 'The state university'} rejected your application.`,
+        text: `${name} rejected your application.`,
         tone: 'bad',
         stats: { happiness: -6 },
-        apply: (g) => mail(g, 'Office of Admissions', 'Your application', 'Thank you for applying. After careful review, we are unable to offer you a place this year.', 'bad'),
+        apply: (g) => mail(g, `${name} Admissions`, 'Your application', 'Thank you for applying. After careful review, we are unable to offer you a place this year.', 'bad'),
       }
 }
 
 /** Enrolls at the college that accepted you, with the chosen major. Tuition is decided by the next event. */
 export function startUniversity(s: GameState, major: Major) {
   const tier = (s.flags.college_offer as CollegeTier) || 'state'
+  const name = typeof s.flags.college_school === 'string' ? s.flags.college_school : schoolFor(s, tier)
   delete s.flags.college_offer
+  delete s.flags.college_school
   // A second bachelor's: your first degree's general classes count, so it takes about two years.
   const second = hasDegree(s, 'bachelor')
   if (second) s.education.majors = heldMajors(s)
   s.education.major = major
   s.education.college = tier
+  s.education.school = name
   enroll(s, 'university', Math.max(s.education.grades, s.stats.smarts - 5))
   // Transfers from community college skip the first two years.
   if (tier !== 'community' && (second || hasDegree(s, 'associate'))) s.education.yearsInStage = 2

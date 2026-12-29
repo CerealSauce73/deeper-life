@@ -556,11 +556,16 @@ export function GameScreen({ game, setGame: replaceGame, onNewLife, onMenu }: Pr
           <div className="panel dialog event">
             <p className="event-text">{pending.text}</p>
             <div className="choices">
-              {pendingEvent.choices.map((ch, i) => (
-                <button key={i} className="btn choice" onClick={() => setGame(choose(game, i))}>
-                  {ch.label}
-                </button>
-              ))}
+              {pendingEvent.choices
+                .map((ch, i) => [ch, i] as const)
+                .sort(([x], [y]) => Number(!!y.top) - Number(!!x.top))
+                .map(([ch, i]) =>
+                ch.hidden?.(game) ? null : (
+                  <button key={i} className="btn choice" onClick={() => setGame(choose(game, i))}>
+                    {ch.text?.(game) ?? ch.label}
+                  </button>
+                ),
+              )}
             </div>
             {game.sandbox && (
               <div className="row-buttons sb-event-tools">

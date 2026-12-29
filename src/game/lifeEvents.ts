@@ -6,8 +6,11 @@ import { protection } from './luxury'
 import type { GameEvent } from './events'
 import { mortgage } from './money'
 import { LOCATIONS, askingRent, propertyTitle } from './realestate'
-import { COLLEGES, FIELDS, MAJORS, applyToUniversity, collegeOf, parentsWillPay, popularityOf, setTuition, startUniversity, tuitionOf } from './school'
+import { collegeName, FIELDS, MAJORS, applyToUniversity, collegeOf, parentsWillPay, popularityOf, setTuition, startUniversity, tuitionOf } from './school'
 import type { Business, GameState, Major } from './types'
+import type { Rng } from './rng'
+import { twoSchools } from './schoolnames'
+import { openOffer, offerLabel, recruitOf, signOffer } from './youth'
 import { addLog, aOrAn, clamp, fmtMoney, people, spouseOrPartner } from './util'
 
 const majorChoice = (major: Major, label: string) => ({
@@ -63,18 +66,47 @@ export const LIFE_EVENTS: GameEvent[] = [
     scheduledOnly: true,
     text: () => "You've finished high school. What's next?",
     choices: [
-      { label: 'Apply to an elite university', resolve: (s, rng) => applyToUniversity(s, rng, 'elite')! },
-      { label: 'Apply to a state university', resolve: (s, rng) => applyToUniversity(s, rng, 'state')! },
+      {
+        label: 'Apply to an elite university',
+        text: (s) => (recruitOf(s) ? `Enroll at ${recruitOf(s)} as a recruited ${s.athlete!.sport === 'chess' ? 'chess player' : 'athlete'}` : `Apply to ${twoSchools(s, 'elite')[0]} (elite)`),
+        resolve: (s, rng) => applyToUniversity(s, rng, 'elite', recruitOf(s) ? undefined : twoSchools(s, 'elite')[0])!,
+      },
+      {
+        label: 'Apply to another elite university',
+        text: (s) => `Apply to ${twoSchools(s, 'elite')[1]} (elite)`,
+        hidden: (s) => !!recruitOf(s) || twoSchools(s, 'elite')[0] === twoSchools(s, 'elite')[1],
+        resolve: (s, rng) => applyToUniversity(s, rng, 'elite', twoSchools(s, 'elite')[1])!,
+      },
+      {
+        label: 'Apply to a state university',
+        text: (s) => `Apply to ${twoSchools(s, 'state')[0]} (state school)`,
+        hidden: (s) => !!recruitOf(s),
+        resolve: (s, rng) => applyToUniversity(s, rng, 'state', twoSchools(s, 'state')[0])!,
+      },
+      {
+        label: 'Apply to another state university',
+        text: (s) => `Apply to ${twoSchools(s, 'state')[1]} (state school)`,
+        hidden: (s) => !!recruitOf(s) || twoSchools(s, 'state')[0] === twoSchools(s, 'state')[1],
+        resolve: (s, rng) => applyToUniversity(s, rng, 'state', twoSchools(s, 'state')[1])!,
+      },
       { label: 'Go to community college', resolve: (s, rng) => applyToUniversity(s, rng, 'community')! },
       { label: 'Start working', resolve: () => ({ text: 'You decided to skip college and start working. Check the Work tab for jobs.', tone: 'neutral' }) },
       { label: 'Take a gap year', resolve: (_s, rng) => ({ text: 'You took a gap year to travel and figure things out.', tone: 'good', stats: { happiness: rng.int(6, 12) }, money: -1500 }) },
+      // Uncommitted scholarship offers can be signed right here (listed first, kept last so choice 0 is always there).
+      ...[0, 1, 2].map((i) => ({
+        label: `Sign scholarship offer ${i + 1}`,
+        text: (s: GameState) => offerLabel(s, i),
+        hidden: (s: GameState) => !openOffer(s, i),
+        top: true,
+        resolve: (s: GameState, rng: Rng) => signOffer(s, rng, openOffer(s, i)!.school)!,
+      })),
     ],
   },
   {
     id: 'pick_major',
     scheduledOnly: true,
     text: (s) =>
-      `What kind of thing do you want to study at ${s.flags.college_offer === 'community' ? 'community college' : s.flags.college_offer === 'online' ? 'your online university' : 'university'}?`,
+      `What do you want to study at ${typeof s.flags.college_school === 'string' ? s.flags.college_school : s.flags.college_offer === 'community' ? 'community college' : s.flags.college_offer === 'online' ? 'your online university' : 'university'}?`,
     choices: FIELDS.map((f) => ({ label: f.label, resolve: () => ({ text: '', next: `pick_major_${f.id}` }) })),
   },
   ...FIELDS.map((f) => ({
@@ -86,7 +118,7 @@ export const LIFE_EVENTS: GameEvent[] = [
   {
     id: 'pay_tuition',
     scheduledOnly: true,
-    text: (s) => `${COLLEGES[collegeOf(s)].label} costs ${fmtMoney(tuitionOf(s))} a year. How will you pay for it?`,
+    text: (s) => `${collegeName(s)} costs ${fmtMoney(tuitionOf(s))} a year. How will you pay for it?`,
     choices: [
       {
         label: 'Ask your parents',

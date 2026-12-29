@@ -676,7 +676,9 @@ export function choose(prev: GameState, choiceIndex: number): GameState {
   const pending = prev.pending[0]
   if (!pending || prev.dead) return prev
   const e = EVENTS_BY_ID[pending.eventId]
-  const choice = e?.choices?.[choiceIndex]
+  // A choice that's hidden right now falls back to the first one that's shown.
+  const picked = e?.choices?.[choiceIndex]
+  const choice = picked?.hidden?.(prev) ? e!.choices!.find((c) => !c.hidden?.(prev)) : picked
   if (!choice) return prev
   const s = clone(prev)
   const rng = s.sandbox?.alwaysSucceed && LUCKY_EVENTS.includes(pending.eventId) ? new LuckyRng(s.rngState) : new Rng(s.rngState)
@@ -1984,6 +1986,7 @@ function tryTrigger(s: GameState, e: GameEvent, rng: Rng, first = false): boolea
     e.text(s)
     // Every choice has to work, or the player could get stuck on it.
     for (const ch of e.choices ?? []) {
+      if (ch.hidden?.(s)) continue
       const test = clone(s)
       applyOutcome(test, ch.resolve(test, new Rng(test.rngState)), new Rng(test.rngState))
     }

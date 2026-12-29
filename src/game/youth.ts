@@ -6,6 +6,8 @@ import { cityOf, stateOf } from './places'
 import type { Rng } from './rng'
 import type { GameState, Outcome, Relative } from './types'
 import { addLog, clamp, fmtMoney, newId } from './util'
+import { chessPro, collegeOf, hasDegree } from './school'
+import { ELITE_US } from './schoolnames'
 
 // Youth and college sports the way they really go: rec league, middle school, JV and varsity, travel and
 // AAU ball, state playoffs, All-State teams, recruiting stars and national rankings, college offers with
@@ -115,7 +117,7 @@ export const COLLEGES: Record<TeamSport | 'tennis' | 'golf' | 'chess', Record<Ti
   chess: {
     blue: ['Saint Louis University', 'Webster University', 'UT Rio Grande Valley'],
     power: ['UT Dallas', 'Texas Tech', 'University of Missouri'],
-    mid: ['Stanford', 'Columbia', 'UMBC'],
+    mid: ['Stanford University', 'Columbia University', 'UMBC'],
     small: ['Maryville University', 'Lindenwood University'],
   },
 }
@@ -374,6 +376,8 @@ export interface Player {
   y: YouthCareer
   /** Who to name in news: "You" or "Max". */
   who: string
+  /** Chess: the live classical rating, when there is one. */
+  rating?: number
 }
 
 /**
@@ -508,11 +512,23 @@ function makeOffers(rng: Rng, p: Player) {
   const y = p.y
   const key = isTeam(p.sport) ? p.sport : p.sport === 'chess' ? 'chess' : p.sport === 'tennis' || p.sport === 'golf' ? p.sport : null
   if (!key) return
-  if (p.sport === 'chess' && elo(p.skill) < 2100) return
-  const st = y.stars
+  // Chess programs recruit on rating: Saint Louis, Webster and UTRGV want titled players, UT Dallas and Texas Tech 2200s and up.
+  const rating = p.sport === 'chess' ? (p.rating ?? elo(p.skill)) : 0
+  if (p.sport === 'chess' && rating < 1900) return
+  const st = p.sport === 'chess' ? (rating >= 2450 ? 5 : rating >= 2350 ? 4 : rating >= 2200 ? 3 : 2) : y.stars
   if (!st && p.skill < 42) return
   const tiers: Tier[] =
-    st >= 5
+    p.sport === 'chess'
+      ? rating >= 2450
+        ? ['blue', 'blue', 'power']
+        : rating >= 2350
+          ? ['blue', 'power', 'power']
+          : rating >= 2250
+            ? ['power', 'power', 'mid']
+            : rating >= 2100
+              ? ['power', 'mid', 'mid', 'small']
+              : ['mid', 'small', 'small']
+      : st >= 5
       ? ['blue', 'blue', 'blue', 'power', 'power']
       : st >= 4
         ? ['blue', 'power', 'power', 'power', 'mid']
@@ -523,6 +539,9 @@ function makeOffers(rng: Rng, p: Player) {
             : ['small']
   const count = st >= 5 ? rng.int(6, 12) : st >= 4 ? rng.int(4, 8) : st >= 3 ? rng.int(2, 5) : rng.int(1, 3)
   const offers = [...(y.offers ?? [])]
+  // The best chess programs all want a 2450+ player.
+  if (p.sport === 'chess' && rating >= 2450)
+    for (const school of COLLEGES.chess.blue) if (!offers.some((o) => o.school === school)) offers.push({ school, tier: 'blue', nil: 0 })
   const star = (p.y.position === 'QB' || p.y.position === 'PG' ? 1.5 : 1) * (isTeam(p.sport) ? 1 : 0.15)
   for (let i = 0; i < count; i++) {
     const tier = rng.pick(tiers)
@@ -633,24 +652,158 @@ export function transferSchool(s: GameState, rng: Rng): Outcome | null {
 
 export function commitProblem(s: GameState, school: string): string | null {
   const y = yc(s)
+  const a = s.athlete
   if (!y?.offers?.some((o) => o.school === school)) return 'No offer from them.'
-  if (y.college && s.athlete?.stage === 'college') return 'You already play in college.'
+  if (y.college?.name === school) return `You're already committed to ${school}.`
+  if ((a?.stage === 'pro' || a?.stage === 'retired') && !chessPro(s)) return 'Pros can’t play college sports.'
+  if (hasDegree(s, 'bachelor')) return 'You already have a degree.'
+  // Chess players can transfer to a program that offers them; other sports are locked in once they play in college.
+  if (y.college && a?.stage === 'college' && a.sport !== 'chess') return 'You already play in college.'
   return null
+}
+
+/** The program you committed to, if it would still take you in as a recruit. */
+export function recruitOf(s: GameState): string | undefined {
+  const a = s.athlete
+  const c = a?.youth?.college
+  if (!a || !c || hasDegree(s, 'bachelor')) return undefined
+  return (a.stage !== 'pro' && a.stage !== 'retired') || chessPro(s) ? c.name : undefined
+}
+
+/** An offer you haven't signed yet, for the choice after high school. */
+export function openOffer(s: GameState, i: number): Offer | undefined {
+  const a = s.athlete
+  if (!a?.youth || a.youth.college || hasDegree(s, 'bachelor')) return undefined
+  if ((a.stage === 'pro' || a.stage === 'retired') && !chessPro(s)) return undefined
+  return a.youth.offers?.[i]
+}
+
+const fullRide = (s: GameState, o: Offer) => s.athlete?.sport === 'chess' || o.tier !== 'small'
+export const offerLabel = (s: GameState, i: number) => {
+  const o = openOffer(s, i)
+  if (!o) return ''
+  const kind = s.athlete!.sport === 'chess' ? 'chess' : 'athletic'
+  return fullRide(s, o) ? `Accept ${o.school}'s ${kind} scholarship (${TIER_LABEL[o.tier].toLowerCase()})` : `Play for ${o.school} (${TIER_LABEL[o.tier].toLowerCase()}, no scholarship)`
+}
+
+/** Sign an offer after high school: committed, admitted and on scholarship in one step. */
+export function signOffer(s: GameState, rng: Rng, school: string): Outcome | null {
+  const o = s.athlete?.youth?.offers?.find((x) => x.school === school)
+  if (!o || commitProblem(s, school)) return null
+  const full = fullRide(s, o)
+  const chess = s.athlete!.sport === 'chess'
+  return {
+    text: `You signed with ${school}${full ? ` on a full ${chess ? 'chess' : 'athletic'} scholarship` : ''}! ${o.nil ? `Their NIL collective will pay you about ${fmtMoney(o.nil)} a year.` : ''}`.trim(),
+    tone: 'good',
+    stats: { happiness: 12 },
+    apply: (g) => {
+      commitTo(g.athlete!.youth!, rng, school)
+      g.athlete!.scholarship = full
+      g.flags.college_offer = isEliteSchool(school) ? 'elite' : 'state'
+      g.flags.college_school = school
+      mail(g, `${school} Athletics`, 'Welcome to the team', `Your admission as a recruited ${chess ? 'chess player' : 'athlete'} is confirmed.${full ? ' Your scholarship covers tuition, room and board.' : ''}`, 'good')
+    },
+    next: 'pick_major',
+  }
 }
 
 export function commit(s: GameState, rng: Rng, school: string): Outcome | null {
   if (commitProblem(s, school)) return null
   const o = s.athlete!.youth!.offers!.find((x) => x.school === school)!
   return {
-    text: `You committed to ${school}! ${o.nil ? `Their NIL collective will pay you about ${fmtMoney(o.nil)} a year. ` : ''}Enroll in university to play for them.`,
+    text: enrolled(s)
+      ? `You transferred to ${school}${fullRide(s, o) ? ' on a full scholarship. They pay your tuition from now on' : ''}. You'll play on their team this season.`
+      : `You committed to ${school}! ${o.nil ? `Their NIL collective will pay you about ${fmtMoney(o.nil)} a year. ` : ''}Enroll in university to play for them.`,
     tone: 'good',
     stats: { happiness: 12 },
     apply: (g) => {
       commitTo(g.athlete!.youth!, rng, school)
-      g.athlete!.scholarship = o.tier !== 'small'
+      g.athlete!.scholarship = fullRide(g, o)
+      if (enrolled(g)) {
+        g.education.school = school
+        if (g.education.college !== 'elite' && g.education.college !== 'state') g.education.college = isEliteSchool(school) ? 'elite' : 'state'
+        if (g.athlete!.scholarship) g.education.tuitionPlan = 'scholarship'
+      }
       g.renown.fame = clamp(g.renown.fame + (o.tier === 'blue' ? 2 : 0))
     },
   }
+}
+
+const enrolled = (s: GameState) => s.education.stage === 'university'
+export const isEliteSchool = (school: string) => ELITE_US.some((e) => e === school || e.startsWith(`${school} `))
+
+/** The chess program at a school, matched loosely ("Stanford" or "Stanford University"). */
+export function chessProgramAt(school: string | undefined): Tier | undefined {
+  if (!school) return undefined
+  const norm = (x: string) =>
+    x
+      .toLowerCase()
+      .replace(/ university$|^university of /g, '')
+      .trim()
+  for (const tier of ['blue', 'power', 'mid', 'small'] as Tier[]) if (COLLEGES.chess[tier].some((n) => norm(n) === norm(school))) return tier
+  return undefined
+}
+
+const myRating = (s: GameState) => s.athlete?.cw?.c ?? elo(s.athlete?.skill ?? 0)
+
+export function chessTeamProblem(s: GameState): string | null {
+  const a = s.athlete
+  if (a?.sport !== 'chess' || a.stage === 'retired') return 'Only for chess players.'
+  if (!enrolled(s) || collegeOf(s) === 'online') return 'You need to be enrolled at a university (not online).'
+  if (a.youth?.college) return `You already play for ${a.youth.college.name}.`
+  return null
+}
+
+/** Join your own university's chess team. A real chess program puts a strong player on scholarship. */
+export function joinChessTeam(s: GameState, rng: Rng): Outcome | null {
+  if (chessTeamProblem(s)) return null
+  const school = s.education.school ?? 'your university'
+  const tier = chessProgramAt(s.education.school)
+  const rating = myRating(s)
+  const full = !!tier && rating >= (tier === 'blue' ? 2350 : tier === 'power' ? 2250 : 2100)
+  return {
+    text: tier
+      ? `You joined ${school}'s chess team${full ? ' and the coach put you on a full chess scholarship. Tuition is covered from now on' : ''}.`
+      : `${school} has no varsity chess program, so you joined the chess club. It plays in the Pan-American Intercollegiate, but don't expect a title. Programs that want you show up on the Sports tab.`,
+    tone: 'good',
+    stats: { happiness: 6 },
+    apply: (g) => {
+      const a = g.athlete!
+      a.youth ??= newCareer(rng, 'chess', cityOf(g).name)
+      const [lo, hi] = tier ? TIER_STRENGTH[tier] : [28, 42]
+      a.youth.college = { name: school, tier: tier ?? 'small', strength: rng.int(lo, hi) }
+      if (full) {
+        a.scholarship = true
+        g.education.tuitionPlan = 'scholarship'
+      }
+    },
+  }
+}
+
+/** Chess pros still get recruited and still play college chess around their tournaments. */
+export function chessCollegeYear(s: GameState, rng: Rng, perf: number): { line?: SeasonLine; title: boolean; fresh: number } {
+  const a = s.athlete!
+  const age = s.character.age
+  a.youth ??= newCareer(rng, 'chess', cityOf(s).name)
+  const y = a.youth
+  let fresh = 0
+  const onClubTeam = y.college && !chessProgramAt(y.college.name)
+  if ((!y.college || onClubTeam) && !hasDegree(s, 'bachelor') && ((age >= 15 && age <= 17) || (age <= 25 && (enrolled(s) || !s.education.stage)))) {
+    const before = y.offers?.length ?? 0
+    makeOffers(rng, { sport: 'chess', skill: a.skill, y, who: 'You', rating: a.cw?.c })
+    fresh = (y.offers?.length ?? 0) - before
+    if (fresh > 0)
+      mail(
+        s,
+        `${y.offers![0].school} Chess`,
+        'Chess scholarship offer',
+        `${fresh === 1 ? 'A college chess program offered you' : `${fresh} college chess programs offered you`} a scholarship, including ${y.offers![0].school}. ${enrolled(s) ? 'Transfer there on scholarship from the Sports tab.' : 'Sign one after high school, or commit from the Sports tab.'}`,
+        'good',
+      )
+  }
+  if (!enrolled(s) || collegeOf(s) === 'online' || !y.college) return { title: false, fresh }
+  const r = playSeason(s, rng, { sport: 'chess', skill: a.skill, y, who: 'You', rating: a.cw?.c }, age, perf, true)
+  return { line: r.line, title: r.title, fresh }
 }
 
 export function setPosition(s: GameState, position: string): Outcome | null {
@@ -1018,7 +1171,7 @@ export function youthTick(s: GameState, rng: Rng): number {
     }
     const perf = ks.skill + rng.int(-12, 12)
     const college = ks.stage === 'college'
-    const { line, title } = playSeason(s, rng, { sport: ks.sport, skill: ks.skill, y: ks.y, who: k.firstName }, k.age, perf, college)
+    const { line, title } = playSeason(s, rng, { sport: ks.sport, skill: ks.skill, y: ks.y, who: k.firstName, rating: ks.cw?.c }, k.age, perf, college)
     ks.lastSeason = [line.w !== undefined ? `${line.w}-${line.l}` : '', line.finish, line.awards.join(', ')].filter(Boolean).join(' · ')
     if (title) {
       addLog(s, `${k.firstName}'s team won the ${college ? 'national' : 'state'} championship!`, 'good')
@@ -1067,6 +1220,7 @@ export type YouthAction =
   | { type: 'youth_showcase' }
   | { type: 'youth_transfer' }
   | { type: 'youth_commit'; school: string }
+  | { type: 'youth_chess_team' }
   | { type: 'youth_position'; position: string }
   | { type: 'kid_sport'; personId: string; sport: AthSport }
   | { type: 'kid_set'; personId: string; club?: ClubTier | null; coach?: CoachTier | null; quit?: boolean }
@@ -1084,6 +1238,7 @@ export const YOUTH_TYPES = [
   'youth_showcase',
   'youth_transfer',
   'youth_commit',
+  'youth_chess_team',
   'youth_position',
   'kid_sport',
   'kid_set',
@@ -1111,6 +1266,8 @@ export function youthAction(s: GameState, rng: Rng, a: YouthAction): Outcome | n
       return transferSchool(s, rng)
     case 'youth_commit':
       return commit(s, rng, a.school)
+    case 'youth_chess_team':
+      return joinChessTeam(s, rng)
     case 'youth_position':
       return setPosition(s, a.position)
     case 'kid_sport':

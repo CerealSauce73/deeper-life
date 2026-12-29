@@ -32,6 +32,8 @@ import {
   coachLabel,
   coachCost,
   kidRatings,
+  chessTeamProblem,
+  commitProblem,
 } from '../game/youth'
 import { ratingText, worldRank } from '../game/chess'
 import type { Relative } from '../game/types'
@@ -92,26 +94,91 @@ function Trophies({ y }: { y: YouthCareer }) {
   )
 }
 
+/** College chess, for chess pros and chess students: offers, transfers and your university's team. */
+function ChessCollege(props: ScreenProps) {
+  const { game } = props
+  const a = game.athlete
+  const y = a?.youth
+  if (!a || a.sport !== 'chess' || a.stage === 'retired' || game.education.degrees.includes('bachelor')) return null
+  const enrolled = game.education.stage === 'university'
+  const joinWhy = chessTeamProblem(game)
+  const offers = y?.offers ?? []
+  if (!enrolled && !offers.length && !y?.college) return null
+  return (
+    <div className="info-card span-2">
+      <h4>College chess</h4>
+      <p className="small">
+        {y?.college ? (
+          <>
+            {enrolled ? 'Playing for ' : 'Committed to '}
+            <strong>{y.college.name}</strong> · {TIER_LABEL[y.college.tier]} · team strength {y.college.strength}/100
+            {a.scholarship ? ' · full chess scholarship' : ''}
+            {!enrolled ? '. Enroll after high school to play for them.' : ''}
+          </>
+        ) : enrolled ? (
+          'You’re not on a college team yet. Pros can play college chess: Saint Louis, Webster and UTRGV are full of grandmasters.'
+        ) : (
+          'Programs that want you. Sign one after high school, or commit now.'
+        )}
+      </p>
+      {enrolled && !y?.college && (
+        <div className="button-wrap">
+          <Btn {...props} action={{ type: 'youth_chess_team' }} disabled={!!joinWhy} title={joinWhy ?? undefined}>
+            Join {game.education.school ?? 'your university'}'s chess team
+          </Btn>
+        </div>
+      )}
+      {offers.length > 0 && (
+        <>
+          <h5>Scholarship offers</h5>
+          <ul className="small plain-list">
+            {offers.map((o) => {
+              const why = commitProblem(game, o.school)
+              return (
+                <li key={o.school}>
+                  <strong>{o.school}</strong> · {TIER_LABEL[o.tier]} · full chess scholarship{' '}
+                  {y?.college?.name === o.school ? (
+                    <span className="positive">{enrolled ? 'Your team' : 'Committed'}</span>
+                  ) : (
+                    <Btn {...props} action={{ type: 'youth_commit', school: o.school }} disabled={!!why} title={why ?? undefined}>
+                      {enrolled ? 'Transfer on scholarship' : 'Commit'}
+                    </Btn>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
 /** Your own school and college career: level, recruiting, clubs, coaches and offers. */
 export function YouthCareerCard(props: ScreenProps) {
   const { game, run, locked } = props
   const a = game.athlete
   const y = a?.youth
-  if (!a || !y) return null
+  if (!a) return null
+  if (!y) return a.sport === 'chess' ? <ChessCollege {...props} /> : null
   // After going pro the youth and college record stays visible, read-only.
   if (a.stage === 'pro' || a.stage === 'retired') {
-    if (!y.history.length && !y.trophies?.length && !y.awards.length) return null
+    const chess = <ChessCollege {...props} />
+    if (!y.history.length && !y.trophies?.length && !y.awards.length) return chess
     return (
-      <div className="info-card span-2">
-        <h4>Before the pros</h4>
-        <p className="small muted">
-          {y.school.name}
-          {y.college ? ` · ${y.college.name}` : ''}
-        </p>
-        <h5>Seasons</h5>
-        <History lines={y.history} />
-        <Trophies y={y} />
-      </div>
+      <>
+        {chess}
+        <div className="info-card span-2">
+          <h4>{a.sport === 'chess' && a.stage === 'pro' ? 'School and college chess' : 'Before the pros'}</h4>
+          <p className="small muted">
+            {y.school.name}
+            {y.college ? ` · ${y.college.name}` : ''}
+          </p>
+          <h5>Seasons</h5>
+          <History lines={y.history} />
+          <Trophies y={y} />
+        </div>
+      </>
     )
   }
   const age = game.character.age
@@ -121,7 +188,9 @@ export function YouthCareerCard(props: ScreenProps) {
   const ask = mustAsk(game)
   const tWhy = transferProblem(game)
   return (
-    <div className="info-card span-2">
+    <>
+      {college && a.sport === 'chess' && <ChessCollege {...props} />}
+      <div className="info-card span-2">
       <h4>
         {college ? (y.college?.name ?? 'College') : y.school.name} · {LEVELS[level]}
         {team && y.position ? ` · ${positionLabel(a.sport, y.position)}` : ''}
@@ -220,7 +289,8 @@ export function YouthCareerCard(props: ScreenProps) {
       <h5>Seasons</h5>
       <History lines={y.history} />
       <Trophies y={y} />
-    </div>
+      </div>
+    </>
   )
 }
 

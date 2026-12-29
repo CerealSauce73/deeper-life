@@ -38,12 +38,14 @@ import {
   canTakeGed,
   canTakeSat,
   clubProblem,
+  collegeName,
   collegeOf,
   gpa,
   gradeLetter,
   heldMajors,
   popularityOf,
 } from '../game/school'
+import { schoolFor } from '../game/schoolnames'
 import { ATH_NAMES, ATH_SPORTS, isSolo, type AthSport } from '../game/athlete'
 import { useState } from 'react'
 import type { LifestyleView } from './Lifestyle'
@@ -144,7 +146,7 @@ export function SchoolPanel(props: PanelProps) {
     <div className="panel-grid three">
       {k12 && game.classes && <ClassesCard {...props} />}
       <div className="info-card">
-        <h4>{ed.stage ? (uni ? COLLEGES[collegeOf(game)].label : STAGE_LABELS[ed.stage]) : 'Not in school'}</h4>
+        <h4>{ed.stage ? (uni ? collegeName(game) : STAGE_LABELS[ed.stage]) : 'Not in school'}</h4>
         {ed.stage ? (
           <>
             <p>
@@ -195,7 +197,7 @@ export function SchoolPanel(props: PanelProps) {
                       ? 'Enroll at community college'
                       : t === 'online'
                         ? 'Enroll in online college (keep your job)'
-                        : `Apply${ed.degrees.includes('bachelor') ? ' for a second bachelor’s' : ''}: ${COLLEGES[t].label.toLowerCase()} (${pct(admissionChance(game, t))})`
+                        : `Apply${ed.degrees.includes('bachelor') ? ' for a second bachelor’s' : ''} to ${schoolFor(game, t)} (${t === 'elite' ? 'elite' : 'state school'}, ${pct(admissionChance(game, t))})`
                   }
                   title={`${COLLEGES[t].blurb} ${fmtMoney(COLLEGES[t].tuition)} a year.`}
                 />

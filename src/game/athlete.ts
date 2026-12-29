@@ -10,7 +10,7 @@ import { addLog, aOrAn, clamp, fmtMoney } from './util'
 import { cityOf } from './places'
 import { CHESS_TITLES, TITLE_NEEDS, newStyle, ratingsOf, titleYear, type ChessStyle, type ChessTitle } from './chess'
 import { chessYearOf, fedFor, myRatings } from './chessworld'
-import { newCareer, playSeason, proSeason, youthGrowth, type YouthCareer } from './youth'
+import { chessCollegeYear, newCareer, playSeason, proSeason, youthGrowth, type YouthCareer } from './youth'
 import { isAllStar, isMvp, seasonAwards } from './proawards'
 import {
   SCHEDULES,
@@ -495,7 +495,7 @@ export function athleteTick(s: GameState, rng: Rng): number {
     const college = a.stage === 'college'
     a.youth ??= newCareer(rng, a.sport, cityOf(s).name)
     const offersBefore = a.youth.offers?.length ?? 0
-    const { line, title } = playSeason(s, rng, { sport: a.sport, skill: a.skill, y: a.youth, who: 'You' }, age, perf, college)
+    const { line, title } = playSeason(s, rng, { sport: a.sport, skill: a.skill, y: a.youth, who: 'You', rating: a.cw?.c }, age, perf, college)
     if (title) {
       a.titles += 1
       addLog(s, `Your ${sportLine(a)} ${college ? 'won the national championship' : 'won the state championship'}!`, 'good')
@@ -524,6 +524,12 @@ export function athleteTick(s: GameState, rng: Rng): number {
 
   // Pros.
   let pay = 0
+  if (a.sport === 'chess') {
+    // Chess pros keep playing college chess: offers, a team and the President's Cup.
+    const c = chessCollegeYear(s, rng, perf)
+    if (c.title) addLog(s, `Your college chess team (${a.youth?.college?.name}) won the national championship!`, 'good')
+    if (c.line?.awards.length) for (const aw of c.line.awards) addLog(s, `You were named ${aw} in college chess!`, 'good')
+  }
   if (isSolo(a.sport)) {
     const before = a.titles
     const r = tourYear(s, rng, a, perf, soloRank)

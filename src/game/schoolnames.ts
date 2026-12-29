@@ -144,3 +144,9 @@ export function twoSchools(s: GameState, tier: CollegeTier): [string, string] {
   const b = list[(i + 1 + (hash(`${a}${s.character.birthYear}`) % (list.length - 1))) % list.length]
   return [a, b]
 }
+
+/** A name for a school an older save never named: the same one every year. */
+export function stableSchool(s: GameState, tier: CollegeTier): string {
+  const list = schoolsFor(s, tier)
+  return list[hash(`${s.character.firstName}${s.character.lastName}${s.character.birthYear}${tier}`) % list.length]
+}

@@ -7,7 +7,7 @@ import type { Rng } from './rng'
 import type { GameState, Outcome, Relative } from './types'
 import { addLog, clamp, fmtMoney, newId } from './util'
 import { chessPro, collegeOf, hasDegree } from './school'
-import { ELITE_US } from './schoolnames'
+import { ELITE_US, stableSchool } from './schoolnames'
 
 // Youth and college sports the way they really go: rec league, middle school, JV and varsity, travel and
 // AAU ball, state playoffs, All-State teams, recruiting stars and national rankings, college offers with
@@ -656,7 +656,7 @@ export function commitProblem(s: GameState, school: string): string | null {
   if (!y?.offers?.some((o) => o.school === school)) return 'No offer from them.'
   if (y.college?.name === school) return `You're already committed to ${school}.`
   if ((a?.stage === 'pro' || a?.stage === 'retired') && !chessPro(s)) return 'Pros can’t play college sports.'
-  if (hasDegree(s, 'bachelor')) return 'You already have a degree.'
+  if (hasDegree(s, 'bachelor') && !(a?.sport === 'chess' && s.education.stage === 'grad_school')) return 'You already have a degree.'
   // Chess players can transfer to a program that offers them; other sports are locked in once they play in college.
   if (y.college && a?.stage === 'college' && a.sport !== 'chess') return 'You already play in college.'
   return null
@@ -729,7 +729,11 @@ export function commit(s: GameState, rng: Rng, school: string): Outcome | null {
   }
 }
 
-const enrolled = (s: GameState) => s.education.stage === 'university'
+/** In college: undergrads, and (for chess, where grad students fill the top teams) grad students too. */
+const enrolled = (s: GameState) => s.education.stage === 'university' || (s.education.stage === 'grad_school' && s.athlete?.sport === 'chess')
+const onlineOnly = (s: GameState) => s.education.stage === 'university' && collegeOf(s) === 'online'
+/** Your school's name; older saves didn't keep one, so it gets one now. */
+export const mySchool = (s: GameState) => s.education.school ?? stableSchool(s, collegeOf(s))
 export const isEliteSchool = (school: string) => ELITE_US.some((e) => e === school || e.startsWith(`${school} `))
 
 /** The chess program at a school, matched loosely ("Stanford" or "Stanford University"). */
@@ -749,7 +753,7 @@ const myRating = (s: GameState) => s.athlete?.cw?.c ?? elo(s.athlete?.skill ?? 0
 export function chessTeamProblem(s: GameState): string | null {
   const a = s.athlete
   if (a?.sport !== 'chess' || a.stage === 'retired') return 'Only for chess players.'
-  if (!enrolled(s) || collegeOf(s) === 'online') return 'You need to be enrolled at a university (not online).'
+  if (!enrolled(s) || onlineOnly(s)) return 'You need to be enrolled at a university (not online).'
   if (a.youth?.college) return `You already play for ${a.youth.college.name}.`
   return null
 }
@@ -757,8 +761,8 @@ export function chessTeamProblem(s: GameState): string | null {
 /** Join your own university's chess team. A real chess program puts a strong player on scholarship. */
 export function joinChessTeam(s: GameState, rng: Rng): Outcome | null {
   if (chessTeamProblem(s)) return null
-  const school = s.education.school ?? 'your university'
-  const tier = chessProgramAt(s.education.school)
+  const school = mySchool(s)
+  const tier = chessProgramAt(school)
   const rating = myRating(s)
   const full = !!tier && rating >= (tier === 'blue' ? 2350 : tier === 'power' ? 2250 : 2100)
   return {
@@ -772,6 +776,9 @@ export function joinChessTeam(s: GameState, rng: Rng): Outcome | null {
       a.youth ??= newCareer(rng, 'chess', cityOf(g).name)
       const [lo, hi] = tier ? TIER_STRENGTH[tier] : [28, 42]
       a.youth.college = { name: school, tier: tier ?? 'small', strength: rng.int(lo, hi) }
+      g.education.school = school
+      // Real programs hear about a strong player right away.
+      if (!tier) makeOffers(rng, { sport: 'chess', skill: a.skill, y: a.youth, who: 'You', rating: a.cw?.c })
       if (full) {
         a.scholarship = true
         g.education.tuitionPlan = 'scholarship'
@@ -788,7 +795,7 @@ export function chessCollegeYear(s: GameState, rng: Rng, perf: number): { line?:
   const y = a.youth
   let fresh = 0
   const onClubTeam = y.college && !chessProgramAt(y.college.name)
-  if ((!y.college || onClubTeam) && !hasDegree(s, 'bachelor') && ((age >= 15 && age <= 17) || (age <= 25 && (enrolled(s) || !s.education.stage)))) {
+  if ((!y.college || onClubTeam) && (!hasDegree(s, 'bachelor') || enrolled(s)) && ((age >= 15 && age <= 17) || (age <= 25 && (enrolled(s) || !s.education.stage)))) {
     const before = y.offers?.length ?? 0
     makeOffers(rng, { sport: 'chess', skill: a.skill, y, who: 'You', rating: a.cw?.c })
     fresh = (y.offers?.length ?? 0) - before
@@ -801,7 +808,7 @@ export function chessCollegeYear(s: GameState, rng: Rng, perf: number): { line?:
         'good',
       )
   }
-  if (!enrolled(s) || collegeOf(s) === 'online' || !y.college) return { title: false, fresh }
+  if (!enrolled(s) || onlineOnly(s) || !y.college) return { title: false, fresh }
   const r = playSeason(s, rng, { sport: 'chess', skill: a.skill, y, who: 'You', rating: a.cw?.c }, age, perf, true)
   return { line: r.line, title: r.title, fresh }
 }

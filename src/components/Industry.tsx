@@ -34,7 +34,7 @@ export function IndustryView(props: Props) {
       {!b.lastYear.revenue && <p className="muted small">The numbers fill in after the first year.</p>}
       <MoonshotView {...props} b={b} />
 
-      {lever && value && (
+      {lever && value && !b.shop?.brand && (
         <div className="sub-section">
           <h5>{lever.label}</h5>
           <select

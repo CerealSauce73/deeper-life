@@ -29,6 +29,7 @@ import {
   cogsLabel,
 } from '../game/ops'
 import type { Business, ExecRole } from '../game/types'
+import { isFranchisee } from '../game/shopfront'
 import { compact, pct, type ScreenProps } from './format'
 import { Bar, Btn } from './ui'
 
@@ -241,9 +242,9 @@ export function OperationsView(props: Props) {
       <div className="settings-grid">
         <Pick {...props} k="wages" label="Wages" options={opts(WAGES)} hint="Higher pay costs more but lifts morale and cuts turnover." />
         <Pick {...props} k="benefits" label="Benefits" options={opts(BENEFITS)} hint="Health, 401k and perks: a cost on top of wages." />
-        {hasProduct(b) && <Pick {...props} k="quality" label="Quality" options={opts(QUALITY)} hint="Cheaper supplies fatten margins but customers notice." />}
+        {hasProduct(b) && !isFranchisee(b) && <Pick {...props} k="quality" label="Quality" options={opts(QUALITY)} hint="Cheaper supplies fatten margins but customers notice." />}
         {hasRnd(b) && <Pick {...props} k="rnd" label="R&D" options={RND_LEVELS} hint="Builds innovation over time. Strongest for tech, pharma and factories." />}
-        {b.marketing !== 'none' && <Pick {...props} k="channel" label="Ad channel" options={opts(CHANNELS)} hint="Each reaches customers at a different cost." />}
+        {b.marketing !== 'none' && !isFranchisee(b) && <Pick {...props} k="channel" label="Ad channel" options={opts(CHANNELS)} hint="Each reaches customers at a different cost." />}
         {hasHours(b) && <Pick {...props} k="hours" label="Hours" options={opts(HOURS)} hint="Longer hours sell more, but cost wages and morale." />}
         <Pick {...props} k="dividends" label="Dividends" options={opts(DIVIDENDS)} hint="Paid from each year's profit once the cash reserve is covered." />
         <Pick

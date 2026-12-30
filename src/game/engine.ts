@@ -22,6 +22,7 @@ import { ESTATE_TYPES, estateAction, type EstateAction } from './estate'
 import { CASINO_OPS_TYPES, casinoOpsAction, casinoOpsKey, type CasinoOpsAction } from './casinoOps'
 import { NONPROFIT_TYPES, nonprofitAction, nonprofitKey, type NonprofitAction } from './nonprofit'
 import { MOON_ACTIONS, moonAction, type MoonAction } from './moonshot'
+import { SHOP_ACTIONS, shopAction, type ShopAction } from './shopfront'
 import { YOUTH_TYPES, youthAction, youthKey, type YouthAction } from './youth'
 import { PRO_TYPES, proKey, type ProAction } from './pro'
 import { FRONT_OFFICE_TYPES, frontOfficeAction, frontOfficeKey, type FrontOfficeAction } from './frontoffice'
@@ -781,7 +782,7 @@ export type Action =
   | { type: 'request_land'; cityId: string; location: LocationId; acres: number; zoning: Zoning }
   | { type: 'rush_build'; propertyId: string }
   | { type: 'buy_out_partner'; propertyId: string }
-  | { type: 'start_business'; bizType: BusinessType; structure: BusinessStructure; name: string; partnerId?: string }
+  | { type: 'start_business'; bizType: BusinessType; structure: BusinessStructure; name: string; partnerId?: string; franchise?: boolean }
   | { type: 'biz_settings'; businessId: string; settings: BusinessSettings }
   | { type: 'biz_invest'; businessId: string; amount: number }
   | { type: 'biz_profits'; businessId: string }
@@ -999,6 +1000,7 @@ export type Action =
   | CasinoOpsAction
   | NonprofitAction
   | MoonAction
+  | ShopAction
   | YouthAction
   | ProAction
   | FrontOfficeAction
@@ -1052,6 +1054,7 @@ const isEstate = (a: Action): a is EstateAction => ESTATE_TYPES.includes(a.type)
 const isCasinoOps = (a: Action): a is CasinoOpsAction => CASINO_OPS_TYPES.includes(a.type)
 const isNonprofit = (a: Action): a is NonprofitAction => NONPROFIT_TYPES.includes(a.type)
 const isMoonAct = (a: Action): a is MoonAction => MOON_ACTIONS.includes(a.type)
+const isShopAct = (a: Action): a is ShopAction => SHOP_ACTIONS.includes(a.type)
 const isYouth = (a: Action): a is YouthAction => YOUTH_TYPES.includes(a.type)
 const isPro = (a: Action): a is ProAction => PRO_TYPES.includes(a.type)
 const isFo = (a: Action): a is FrontOfficeAction => FRONT_OFFICE_TYPES.includes(a.type)
@@ -1429,7 +1432,7 @@ function resolveAction(s: GameState, rng: Rng, a: Action): Outcome | null {
     case 'buy_out_partner':
       return buyOutPartner(s, a.propertyId)
     case 'start_business':
-      return startBusiness(s, rng, a.bizType, a.structure, a.name, a.partnerId)
+      return startBusiness(s, rng, a.bizType, a.structure, a.name, a.partnerId, a.franchise)
     case 'biz_settings': {
       const base = changeSettings(s, a.businessId, a.settings)
       const move = base && staffingMove(s, a.businessId, a.settings.staffing)
@@ -1882,6 +1885,7 @@ function resolveAction(s: GameState, rng: Rng, a: Action): Outcome | null {
       if (isCasinoOps(a)) return casinoOpsAction(s, rng, a)
       if (isNonprofit(a)) return nonprofitAction(s, rng, a)
       if (isMoonAct(a)) return moonAction(s, rng, a)
+      if (isShopAct(a)) return shopAction(s, a)
       if (isYouth(a)) return youthAction(s, rng, a)
       if (isPro(a)) return proAction(s, rng, a)
       if (isFo(a)) return frontOfficeAction(s, rng, a)

@@ -3,6 +3,7 @@ import { CHILD_COST, netWorth } from './money'
 import { TRAITS } from './social'
 import { remember, type Care } from './bonds'
 import { driveAt18 } from './heirs'
+import { infoOf, stickerFor } from './admissions'
 import type { Rng } from './rng'
 import type { GameState, Outcome, Relative, Trait } from './types'
 import { addLog, clamp, createPerson, fmtMoney, hisHer, people, yearsText } from './util'
@@ -106,12 +107,25 @@ export function ground(s: GameState, id: string): Outcome | null {
   }
 }
 
+/** What paying for a kid's whole degree costs: the real price of the school they got into. Null when there's nothing to pay. */
+export function collegeBill(s: GameState, c: Relative): number | null {
+  if (c.relation !== 'child' || !c.alive || c.age < 18 || c.age > 22 || s.flags[`college_paid_${c.id}`]) return null
+  const recruit = s.youth?.kids.find((k) => k.personId === c.id)?.y.college
+  // Recruits at real programs are on athletic scholarships already.
+  if (recruit && recruit.tier !== 'small') return null
+  // Kids grown before colleges were real have no school on file: the old flat price.
+  if (!c.college) return 120_000
+  const inf = infoOf(c.college)
+  const years = /community/i.test(c.college) ? 2 : 4
+  return Math.round((stickerFor(s, inf) * years) / 1000) * 1000
+}
+
 export function payForCollege(s: GameState, id: string): Outcome | null {
   const c = s.family.find((r) => r.id === id)
-  const cost = 120_000
-  if (!c || c.relation !== 'child' || c.age < 17 || c.age > 22 || s.flags[`college_paid_${id}`] || s.money < cost) return null
+  const cost = c ? collegeBill(s, c) : null
+  if (!c || cost === null || s.money < cost) return null
   return {
-    text: `You paid for ${c.firstName}'s college (${fmtMoney(cost)}). They graduate debt-free.`,
+    text: `You paid for ${c.firstName}'s college${c.college ? ` at ${c.college}` : ''} (${fmtMoney(cost)}). They graduate debt-free.`,
     tone: 'good',
     money: -cost,
     stats: { happiness: 6 },

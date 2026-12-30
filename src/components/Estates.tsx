@@ -177,10 +177,7 @@ export function Estates(props: ScreenProps) {
       )}
 
       <h4>Golf</h4>
-      <p className="muted small">Golf courses and clubs you own are run from Business → Golf.</p>
-      <Btn {...props} action={{ type: 'play_golf' }}>
-        Play a round of golf
-      </Btn>
+      <p className="muted small">Golf courses and clubs you own are run from Business → Golf. A round at someone else's course is in Life → Activities.</p>
     </>
   )
 }

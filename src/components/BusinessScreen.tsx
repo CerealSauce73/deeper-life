@@ -710,7 +710,7 @@ export function BusinessScreen(props: Props) {
               ['start', 'Start a business'],
               ['stocks', 'Markets'],
               ['angel', `Private investing (${game.angel.stakes.length + (game.lp?.stakes.length ?? 0)})`],
-              ['team', 'Team & credit'],
+              ['team', 'Team & boards'],
             ] as [View, string][]
           ).map(([id, label]) => (
             <button key={id} className={view === id ? 'active' : ''} onClick={() => setView(id)}>
@@ -731,7 +731,7 @@ export function BusinessScreen(props: Props) {
                   ))}
               </ul>
               {!game.businesses.length && <p className="muted">You don't own a business yet.</p>}
-              <GroupList {...props} />
+              <GroupList {...props} onOpen={(k) => setView(k)} />
             </>
           )}
           {view === 'golf' && <GolfScreen {...props} />}
@@ -752,8 +752,6 @@ export function BusinessScreen(props: Props) {
             <>
               <h3 className="merged-head">Team & boards</h3>
               <Team {...props} />
-              <h3 className="merged-head">Credit & private bank</h3>
-              <p className="muted small">Your credit score, private bank and the loan against your shares are on Money → Portfolio.</p>
             </>
           )}
         </div>

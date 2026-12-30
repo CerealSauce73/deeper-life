@@ -42,7 +42,7 @@ const ensure = (g: GameState) => (g.estateTools ??= { grats: [], passed: 0 })
 
 /** How good your estate attorney is: 0 for nobody, about 1 for a solid one, 2 for a top private-client firm. */
 export const attorney = (s: GameState) => proLevel(s, 'estate')
-const needAttorney = (s: GameState) => (attorney(s) ? null : 'Hire an estate planning attorney first (Team & credit, in the Empire tab).')
+const needAttorney = (s: GameState) => (attorney(s) ? null : 'Hire an estate planning attorney first (Team & boards, in the Empire tab).')
 
 /** The IRS 7520 rate a GRAT has to beat. */
 export const HURDLE = 0.05

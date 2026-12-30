@@ -26,7 +26,6 @@ import {
   CATEGORY_NAMES,
   LUXURY,
   STAFF,
-  staffWage,
   itemsValue,
   lifestyleCosts,
   relief,
@@ -46,7 +45,7 @@ import { compact, pct, type ScreenProps } from './format'
 import { Estates } from './Estates'
 import { Passions } from './Passions'
 import { Philanthropy } from './Philanthropy'
-import { ItemEarners, MuseumPanel } from './Toys'
+import { MuseumPanel } from './Toys'
 import { Garage } from './Garage'
 import { Bar, Btn } from './ui'
 import { OFFICES, hasRealOffice, leavingCost, workplace } from '../game/offices'
@@ -368,8 +367,9 @@ function StaffAndOffice(props: ScreenProps & { openOffice?: () => void }) {
         </li>
       </ul>
       <h4>Personal staff</h4>
+      <p className="muted small">A chief of staff is hired on the Chief of staff tab.</p>
       <ul className="lux-grid">
-        {(Object.keys(STAFF) as StaffRole[]).map((role) => {
+        {(Object.keys(STAFF) as StaffRole[]).filter((role) => role !== 'chief_of_staff').map((role) => {
           const d = STAFF[role]
           const who = l.staff[role]
           return (
@@ -387,7 +387,7 @@ function StaffAndOffice(props: ScreenProps & { openOffice?: () => void }) {
                 <strong>In the game:</strong> {d.effect}
               </p>
               <p className="small">
-                {role === 'chief_of_staff' ? `${fmtMoney(staffWage(game, role))}/yr · three levels up to $2.5M, and their errands, in the Chief of staff tab` : `${fmtMoney(d.wage)}/yr`}
+                {fmtMoney(d.wage)}/yr
               </p>
               {who ? (
                 <Btn {...props} action={{ type: 'fire_staff', role }}>
@@ -541,7 +541,6 @@ function MyThings(props: ScreenProps) {
                   </span>
                 </span>
                 <span className="row-buttons">
-                  <ItemEarners {...props} i={i} />
                   {i.category === 'wine' && (
                     <Btn {...props} action={{ type: 'drink_wine', itemId: i.id }}>
                       Open it

@@ -5,14 +5,9 @@ import { Btn } from './ui'
 import { BUSINESSES } from '../game/business'
 import { CasinoPanel } from './Casino'
 import { compact, type ScreenProps } from './format'
-import { GolfScreen } from './Golf'
 import { HoldcoStock } from './HoldcoStock'
 import { MOVE_COST, unitsOf } from '../game/holdings'
 import { corpAllowed } from '../game/sports'
-import { RealtyCompany } from './Holdings'
-import { MediaEmpire } from './Media'
-import { SpiritsScreen } from './Spirits'
-import { WineScreen } from './Wine'
 
 const SCREEN: Record<GroupKind, string> = {
   golf: 'Courses',
@@ -63,7 +58,7 @@ function SportsGroup(props: ScreenProps) {
 }
 
 /** Holding companies, casinos and media, shown with your businesses for one view of everything. */
-export function GroupList(props: ScreenProps) {
+export function GroupList(props: ScreenProps & { onOpen?: (kind: 'golf' | 'realty' | 'wine' | 'spirits') => void }) {
   const rows = groups(props.game)
   const perks = perkRows(props.game)
   return (
@@ -100,7 +95,10 @@ export function GroupList(props: ScreenProps) {
   )
 }
 
-function GroupCard(props: ScreenProps & { r: GroupRow }) {
+/** Golf, real estate, wine and spirits have their own tabs in this dialog; media is on Lifestyle › Media. Only casinos and sports groups are run from the card. */
+const OWN_TAB = (k: GroupKind): k is 'golf' | 'realty' | 'wine' | 'spirits' => k === 'golf' || k === 'realty' || k === 'wine' || k === 'spirits'
+
+function GroupCard(props: ScreenProps & { r: GroupRow; onOpen?: (kind: 'golf' | 'realty' | 'wine' | 'spirits') => void }) {
   const { r, game } = props
   const [tab, setTab] = useState<'overview' | 'screen' | 'financials' | 'stock'>('overview')
   const listing = r.kind !== 'media' ? game.holdings?.[r.kind]?.listing : undefined
@@ -128,7 +126,7 @@ function GroupCard(props: ScreenProps & { r: GroupRow }) {
         {(
           [
             ['overview', 'Overview'],
-            ['screen', SCREEN[r.kind]],
+            ...(r.kind === 'casino' || r.kind === 'sports' ? ([['screen', SCREEN[r.kind]]] as const) : []),
             ['financials', 'Financials'],
             ...(r.kind !== 'media' ? ([['stock', listing ? `Stock (${listing.ticker})` : 'Go public']] as const) : []),
           ] as const
@@ -160,20 +158,25 @@ function GroupCard(props: ScreenProps & { r: GroupRow }) {
           </div>
           <p className="muted small">Perk: {PERK[r.kind]}</p>
           {r.kind !== 'casino' && r.kind !== 'media' && !r.formed && <p className="muted small">Form the holding company and move each LLC under it on the {SCREEN[r.kind]} tab.</p>}
-          <button className="link-button" onClick={() => setTab('screen')}>
-            ▸ Manage {SCREEN[r.kind].toLowerCase()}
-          </button>
+          {r.kind === 'media' ? (
+            <p className="muted small">Your outlets are run from Lifestyle › Media.</p>
+          ) : OWN_TAB(r.kind) ? (
+            props.onOpen && (
+              <button className="link-button" onClick={() => props.onOpen?.(r.kind as 'golf' | 'realty' | 'wine' | 'spirits')}>
+                ▸ Manage {SCREEN[r.kind].toLowerCase()}
+              </button>
+            )
+          ) : (
+            <button className="link-button" onClick={() => setTab('screen')}>
+              ▸ Manage {SCREEN[r.kind].toLowerCase()}
+            </button>
+          )}
         </>
       )}
       {tab === 'screen' && (
         <div className="group-screen">
-          {r.kind === 'golf' && <GolfScreen {...props} />}
-          {r.kind === 'realty' && <RealtyCompany {...props} />}
-          {r.kind === 'wine' && <WineScreen {...props} />}
-          {r.kind === 'spirits' && <SpiritsScreen {...props} />}
           {r.kind === 'casino' && <CasinoPanel {...props} />}
           {r.kind === 'sports' && <SportsGroup {...props} />}
-          {r.kind === 'media' && <MediaEmpire {...props} />}
         </div>
       )}
       {tab === 'stock' && r.kind !== 'media' && <HoldcoStock {...props} kind={r.kind} />}

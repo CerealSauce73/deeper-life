@@ -55,7 +55,7 @@ export function EstatePlanning(props: PanelProps) {
     <div className="info-card span-2">
       <h4>Estate planning</h4>
       <p className="muted small">
-        How the richest families pass fortunes down without losing {pct(0.4)} to estate tax. Each tool needs an estate planning attorney (hire one under Team & credit, in the Empire tab). Better firms
+        How the richest families pass fortunes down without losing {pct(0.4)} to estate tax. Each tool needs an estate planning attorney (hire one under Team & boards, in the Empire tab). Better firms
         cost more, win bigger discounts and hold up better when the IRS audits the estate.
       </p>
       <p className="small">
@@ -65,7 +65,7 @@ export function EstatePlanning(props: PanelProps) {
             {firm ? ` at ${firm.name}` : ''} · level {attorney(game).toFixed(1)}
           </>
         ) : (
-          <span className="negative">No estate attorney yet. Hire one under Team & credit, in the Empire tab.</span>
+          <span className="negative">No estate attorney yet. Hire one under Team & boards, in the Empire tab.</span>
         )}
         {(save.flp || save.dynasty || save.passed || save.ilit) > 0 && (
           <span className="muted">

@@ -45,7 +45,9 @@ export function Sponsorships(props: ScreenProps) {
   const lg = LEAGUE_KEYS.find((x) => x.key === league)!
   const teams = REAL_TEAMS.filter((r) => r.sport === lg.sport && r.division === lg.division)
   const team = teams.find((r) => r.id === teamId) ?? teams[0]
-  const offers = team ? teamOffers(game, team.id, who) : []
+  const ownTeam = !!team && (game.sports?.teams ?? []).some((t) => t.realId === team.id)
+  // Your own team's stadium name is set on its stadium page, not here.
+  const offers = team ? teamOffers(game, team.id, who).filter((o) => !(ownTeam && o.kind === 'naming')) : []
   const fit = biz ? FIT[biz.type] : undefined
   const cat = category || fit || CATEGORIES[0]
   const sponsors = game.businesses.filter((b) => deals.some((d) => d.payer === b.id))
@@ -143,6 +145,7 @@ export function Sponsorships(props: ScreenProps) {
               ))}
             </select>
           </div>
+          {ownTeam && <p className="muted small">It's your team: its stadium name is set on the team's stadium page, above.</p>}
           {team && (
             <ul className="small plain-list">
               {offers.map((o) => (

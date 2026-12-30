@@ -1,3 +1,5 @@
+import { ShopView } from './Shopfront'
+import { BRANDS, brandFor, brandOf, franchiseStartup, isShop, shopTabLabel } from '../game/shopfront'
 import { cityOf } from '../game/places'
 import { netIncomeOf } from '../game/accounting'
 import { Rename } from './Rename'
@@ -95,7 +97,23 @@ function BusinessCard(props: Props & { b: Business }) {
   const def = BUSINESSES[b.type]
   const [collateral, setCollateral] = useState('')
   const [tab, setTab] = useState<
-    'overview' | 'partners' | 'deals' | 'fund' | 'outlets' | 'shows' | 'sports' | 'industry' | 'performance' | 'operations' | 'vendors' | 'divisions' | 'execs' | 'hq' | 'financials' | 'ownership'
+    | 'overview'
+    | 'partners'
+    | 'deals'
+    | 'fund'
+    | 'outlets'
+    | 'shows'
+    | 'sports'
+    | 'shop'
+    | 'industry'
+    | 'performance'
+    | 'operations'
+    | 'vendors'
+    | 'divisions'
+    | 'execs'
+    | 'hq'
+    | 'financials'
+    | 'ownership'
   >('overview')
   const grade = b.lastYear.revenue || b.lastYear.costs ? health(b).grade : null
   const set = (settings: Partial<Pick<Business, 'price' | 'staffing' | 'marketing' | 'ownerPay' | 'cooking'>>) => run({ type: 'biz_settings', businessId: b.id, settings })
@@ -153,6 +171,7 @@ function BusinessCard(props: Props & { b: Business }) {
                       ['sports', 'Sports'],
                     ] as const)
                   : []),
+                ...(isShop(b) ? ([['shop', shopTabLabel(b)]] as [typeof tab, string][]) : []),
                 ['industry', 'How it works'],
                 ['performance', 'Performance'],
                 ['operations', 'Operations'],
@@ -181,6 +200,7 @@ function BusinessCard(props: Props & { b: Business }) {
       )}
       {tab === 'shows' && <MediaShows {...props} b={b} />}
       {tab === 'sports' && <MediaSports {...props} b={b} />}
+      {tab === 'shop' && <ShopView {...props} b={b} />}
       {tab === 'industry' && <IndustryView {...props} b={b} onExecs={() => setTab('execs')} />}
       {tab === 'performance' && <PerformanceView {...props} />}
       {tab === 'operations' && <OperationsView {...props} />}
@@ -275,7 +295,8 @@ function BusinessCard(props: Props & { b: Business }) {
             <p className="small">
               {(b.outlets ?? []).length ? (
                 <>
-                  Owns <strong>{(b.outlets ?? []).length}</strong> outlet{(b.outlets ?? []).length === 1 ? '' : 's'} worth <strong>{compact(outletsValue(b))}</strong> ·{' '}
+                  Owns <strong>{(b.outlets ?? []).length}</strong> outlet
+                  {(b.outlets ?? []).length === 1 ? '' : 's'} worth <strong>{compact(outletsValue(b))}</strong> ·{' '}
                 </>
               ) : (
                 'No outlets yet · '
@@ -291,16 +312,27 @@ function BusinessCard(props: Props & { b: Business }) {
           <div className="settings-grid">
             {def.kind !== 'fund' && def.kind !== 'pe' && def.kind !== 'media' && (
               <>
-                <label>
-                  Prices
-                  <select className="select small" value={b.price} disabled={!control} onChange={(e) => set({ price: e.target.value as PriceTier })}>
-                    {Object.entries(PRICE_LABELS).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {brandOf(b) && (
+                  <p className="muted small">
+                    {brandOf(b)!.name} sets your prices and runs your ads. See{' '}
+                    <button className="link-button" onClick={() => setTab('shop')}>
+                      Franchise rules
+                    </button>
+                    .
+                  </p>
+                )}
+                {!brandOf(b) && (
+                  <label>
+                    Prices
+                    <select className="select small" value={b.price} disabled={!control} onChange={(e) => set({ price: e.target.value as PriceTier })}>
+                      {Object.entries(PRICE_LABELS).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label>
                   Staffing
                   <select className="select small" value={b.staffing} disabled={!control} onChange={(e) => set({ staffing: e.target.value as Staffing })}>
@@ -311,16 +343,18 @@ function BusinessCard(props: Props & { b: Business }) {
                     ))}
                   </select>
                 </label>
-                <label>
-                  Marketing
-                  <select className="select small" value={b.marketing} disabled={!control} onChange={(e) => set({ marketing: e.target.value as Marketing })}>
-                    {Object.entries(MARKETING_LABELS).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {!brandOf(b) && (
+                  <label>
+                    Marketing
+                    <select className="select small" value={b.marketing} disabled={!control} onChange={(e) => set({ marketing: e.target.value as Marketing })}>
+                      {Object.entries(MARKETING_LABELS).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </>
             )}
             {!b.parentId && (
@@ -551,8 +585,11 @@ function StartForm(props: Props) {
   const [structure, setStructure] = useState<BusinessStructure>('llc')
   const [partnerId, setPartnerId] = useState('')
   const [name, setName] = useState('')
+  const [asFranchise, setAsFranchise] = useState(false)
+  const brand = brandFor(type)
+  const franchise = asFranchise && !!brand
   const partners = game.family.filter((r) => r.alive && r.age >= 18 && ['friend', 'sibling', 'spouse', 'partner'].includes(r.relation))
-  const problem = startProblem(game, type, structure, partnerId || undefined)
+  const problem = startProblem(game, type, structure, partnerId || undefined, franchise)
   return (
     <div className="start-form">
       {(Object.keys(CATEGORY_LABELS) as BusinessCategory[]).map((cat) => (
@@ -580,6 +617,21 @@ function StartForm(props: Props) {
           </ul>
         </section>
       ))}
+      {brand && (
+        <div className="structure-row">
+          <button className={`type-card${!franchise ? ' active' : ''}`} onClick={() => setAsFranchise(false)}>
+            <strong>Your own shop</strong>
+            <span className="muted small">Your name, your menu, your prices. Starts unknown and lives on the regulars you build. Startup {compact(BUSINESSES[type].startup)}.</span>
+          </button>
+          <button className={`type-card${franchise ? ' active' : ''}`} onClick={() => setAsFranchise(true)}>
+            <strong>A {brand.name} franchise</strong>
+            <span className="muted small">
+              {brand.blurb} Known from day one (reputation {brand.rep}), but the brand sets the menu and prices and takes {Math.round(brand.royalty * 100)}% royalties plus{' '}
+              {Math.round(brand.adFund * 100)}% for ads. Startup {compact(franchiseStartup(type))} with the fee.
+            </span>
+          </button>
+        </div>
+      )}
       <div className="structure-row">
         {(Object.keys(STRUCTURES) as BusinessStructure[]).map((k) => (
           <button key={k} className={`type-card${structure === k ? ' active' : ''}`} onClick={() => setStructure(k)}>
@@ -593,7 +645,7 @@ function StartForm(props: Props) {
           className="name-input"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder={type === 'franchise' ? 'Big Burger #' : `${game.character.lastName} ${BUSINESSES[type].name}`}
+          placeholder={type === 'franchise' ? `${BRANDS.franchise!.name} #` : franchise ? `${brand!.name} #` : `${game.character.lastName} ${BUSINESSES[type].name}`}
           maxLength={30}
         />
         <button className="btn small" title="Suggest a name that fits this kind of business" onClick={() => setName(businessNameIdea(type, game.character.lastName, cityOf(game).name))}>
@@ -619,10 +671,11 @@ function StartForm(props: Props) {
               structure,
               name,
               partnerId: partnerId || undefined,
+              franchise: franchise || undefined,
             })
           }
         >
-          Start {BUSINESSES[type].name}
+          Start {franchise ? `${brand!.name} franchise` : BUSINESSES[type].name}
         </button>
       </div>
       {problem && <p className="muted small">{problem}</p>}

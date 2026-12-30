@@ -2007,6 +2007,8 @@ export function setLever(s: GameState, id: string, value: string): Outcome | nul
   if (!b || !b.ceo) return null
   const lv = INDUSTRIES[b.type].lever
   if (!lv || !lv.options[value] || leverOf(b) === value) return null
+  // A franchise of a brand serves the brand's menu.
+  if (b.shop?.brand) return null
   return {
     text: `${b.name}: ${lv.label.toLowerCase()} set to ${lv.options[value].label.toLowerCase()}.`,
     tone: 'neutral',

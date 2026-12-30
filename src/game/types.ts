@@ -525,6 +525,8 @@ export interface Business {
   skimmed: number
   /** The chain you bought into, for a franchise. */
   franchiseOf?: string
+  /** Local shop, chain or franchise: regulars, buildings, brand rules, franchising. See shopfront.ts. */
+  shop?: import('./shopfront').Shop
   /** Day-to-day operations, customers, staff and rivals. Created on the first Age Up. */
   ops?: import('./ops').Ops
   /** Clients, partner candidates and payouts for partnership firms. Created on the first Age Up. */

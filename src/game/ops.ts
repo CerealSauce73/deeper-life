@@ -788,6 +788,10 @@ export function opsAction(s: GameState, rng: Rng, a: OpsAction): Outcome | null 
   }
   switch (a.type) {
     case 'biz_ops':
+      // The brand picks a franchisee's suppliers and its ads.
+      if (b.shop?.brand || b.type === 'franchise') {
+        if ((a.set.quality && a.set.quality !== opsOf(b).quality) || (a.set.channel && a.set.channel !== opsOf(b).channel)) return null
+      }
       return { text: '', apply: with_((_x, o) => Object.assign(o, a.set)) }
     case 'biz_borrow': {
       const o = opsOf(b)

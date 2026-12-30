@@ -33,6 +33,7 @@ import { INDUSTRIES, industryCosts, leverOf, industryRevenue, industryTick, hitS
 import { mediaStaff, mediaYear, outletsValue, sellToCover } from './media'
 import { libraryValue } from './mediaco'
 import { chargeCosts, hedgeOf, hedgeStaff, hedgeYear, payroll as hedgePayroll, releaseOwn } from './hedge'
+import { brandFor, brandOf, BRANDS, isFranchisee, floorLoad, franchiseStartup, noteOpened, shopCosts, shopLift, shopTick } from './shopfront'
 import { isPractice, officeCost, officeRent, practiceRevenue, practiceStaff, practiceYearEnd, salariedPay, tierOf } from './practice'
 
 // ---------- Catalog ----------
@@ -1039,7 +1040,8 @@ export const staffCount = (b: Business) =>
 const wageOf = (b: Business) => (b.hedge ? hedgePayroll(b.hedge) / staffCount(b) : BUSINESSES[b.type].wage * (isPractice(b) ? tierOf(b).wage : 1))
 const rentOf = (b: Business) => (isPractice(b) ? officeRent(b, BUSINESSES[b.type].rent) : BUSINESSES[b.type].rent)
 /** What it costs to open one more location or office. */
-export const expandCost = (b: Business) => (isPractice(b) ? officeCost(b, BUSINESSES[b.type].expand) : BUSINESSES[b.type].expand)
+/** A franchisee also pays the brand its fee for every new unit. */
+export const expandCost = (b: Business) => (isPractice(b) ? officeCost(b, BUSINESSES[b.type].expand) : BUSINESSES[b.type].expand + (brandOf(b)?.fee ?? 0))
 
 /** Valued on sales rather than profit: young companies that lose money on purpose. */
 export const salesValued = (b: Business) => ['growth', 'rnd'].includes(BUSINESSES[b.type].kind)
@@ -1056,7 +1058,7 @@ function skill(s: GameState, b: Business): number {
 /** Running several companies, holding a job, sitting on boards and holding office all split your attention. A good office and staff help. */
 export function busyPenalty(s: GameState): number {
   const running = s.businesses.filter((b) => b.ceo).length
-  const load = Math.max(0, running - 2) * 4 + (s.job ? 8 : 0) + s.boardSeats.length * 2 + (s.politics.office ? 20 : 0)
+  const load = Math.max(0, running - 2) * 4 + floorLoad(s) + (s.job ? 8 : 0) + s.boardSeats.length * 2 + (s.politics.office ? 20 : 0)
   return Math.max(0, load - (running ? relief(s) : 0))
 }
 
@@ -1103,15 +1105,17 @@ export function privateValue(b: Business): number {
 
 // ---------- Actions ----------
 
-export function startProblem(s: GameState, type: BusinessType, structure: BusinessStructure, partnerId?: string): string | null {
+export function startProblem(s: GameState, type: BusinessType, structure: BusinessStructure, partnerId?: string, franchise?: boolean): string | null {
   const def = BUSINESSES[type]
+  if (franchise && !brandFor(type)) return 'No franchise to buy into for this kind of business'
+  const startup = franchise ? franchiseStartup(type) : def.startup
   if (s.character.age < 18) return 'Must be 18+'
   if (inPrison(s)) return "You can't start a business from prison"
   if (def.buyOnly) return def.buyOnly
   const missing = requirementProblem(s, type)
   if (missing) return missing
   if (s.businesses.length >= MAX_BUSINESSES) return `You can run ${MAX_BUSINESSES} businesses at most`
-  const myShare = structure === 'partnership' ? def.startup / 2 : def.startup
+  const myShare = structure === 'partnership' ? startup / 2 : startup
   if (s.money < myShare + STRUCTURES[structure].fee) return `Need ${fmtMoney(myShare + STRUCTURES[structure].fee)}`
   if (structure === 'partnership') {
     const p = s.family.find((r) => r.id === partnerId && r.alive)
@@ -1134,12 +1138,14 @@ export function requirementProblem(s: GameState, type: BusinessType): string | n
   return null
 }
 
-export function startBusiness(s: GameState, rng: Rng, type: BusinessType, structure: BusinessStructure, name: string, partnerId?: string): Outcome | null {
-  if (startProblem(s, type, structure, partnerId)) return null
+export function startBusiness(s: GameState, rng: Rng, type: BusinessType, structure: BusinessStructure, name: string, partnerId?: string, franchise?: boolean): Outcome | null {
+  if (startProblem(s, type, structure, partnerId, franchise)) return null
   const def = BUSINESSES[type]
+  const brand = franchise ? brandFor(type) : type === 'franchise' ? BRANDS.franchise : undefined
+  const startup = franchise ? franchiseStartup(type) : def.startup
   const partner = s.family.find((r) => r.id === partnerId)
-  const mine = structure === 'partnership' ? def.startup / 2 : def.startup
-  const title = name.trim() || (type === 'franchise' ? `Big Burger #${rng.int(100, 999)}` : `${s.character.lastName} ${def.name}`)
+  const mine = structure === 'partnership' ? startup / 2 : startup
+  const title = name.trim() || (brand ? `${brand.name} #${rng.int(100, 999)}` : `${s.character.lastName} ${def.name}`)
   // Partners may say no even when they like you.
   if (partner && !rng.chance(0.4 + partner.closeness / 200)) {
     return { text: `${partner.firstName} turned down your offer to start ${aOrAn(def.name.toLowerCase())} together.`, tone: 'bad', closenessById: { [partner.id]: -3 } }
@@ -1149,7 +1155,7 @@ export function startBusiness(s: GameState, rng: Rng, type: BusinessType, struct
   const back = nc ? clawback(nc) : 0
   return {
     text:
-      `You founded ${title}, ${aOrAn(def.name.toLowerCase())}${partner ? ` with ${partner.firstName} as your 50/50 partner` : ''}, as ${structure === 'llc' ? 'an LLC' : structure === 'sole' ? 'a sole proprietor' : 'a partnership'}.` +
+      `You founded ${title}, ${franchise && brand ? `a ${brand.name} franchise` : aOrAn(def.name.toLowerCase())}${partner ? ` with ${partner.firstName} as your 50/50 partner` : ''}, as ${structure === 'llc' ? 'an LLC' : structure === 'sole' ? 'a sole proprietor' : 'a partnership'}.` +
       (nc ? ` The buyer of ${nc.name} sued you for breaking your non-compete and won: you paid back ${fmtMoney(back)}.` : ''),
     tone: nc ? 'bad' : 'good',
     stats: { happiness: nc ? 0 : 8 },
@@ -1164,13 +1170,13 @@ export function startBusiness(s: GameState, rng: Rng, type: BusinessType, struct
         structure,
         founded: st.character.age,
         ownership: partner ? 0.5 : 1,
-        shareholders: partner ? [{ name: `${partner.firstName} ${partner.lastName}`, kind: 'partner', personId: partner.id, share: 0.5, invested: def.startup / 2 }] : [],
+        shareholders: partner ? [{ name: `${partner.firstName} ${partner.lastName}`, kind: 'partner', personId: partner.id, share: 0.5, invested: startup / 2 }] : [],
         // Half the startup money goes into fitting out the place; half stays as working cash.
-        cash: def.startup,
+        cash: startup,
         invested: mine,
         locations: 1,
         scale: 1,
-        reputation: type === 'franchise' ? 65 : 40,
+        reputation: brand ? brand.rep : 40,
         price: 'standard',
         staffing: 'normal',
         marketing: 'some',
@@ -1181,16 +1187,17 @@ export function startBusiness(s: GameState, rng: Rng, type: BusinessType, struct
         execs: {},
         history: [],
         equipment: 0,
-        paidIn: def.startup,
-        period: { ...openPeriod(0), contributions: def.startup },
+        paidIn: startup,
+        period: { ...openPeriod(0), contributions: startup },
         books: [],
         cooking: 0,
         fakeProfit: 0,
         skimmed: 0,
         franchiseOf: type === 'franchise' ? 'BRGR' : undefined,
+        shop: franchise ? { regulars: 40, brand: type, lease: 5, rentHike: 1 } : undefined,
       }
-      capitalSpend(b, Math.round(def.startup * 0.5))
-      b.value = Math.round(def.startup * 0.6)
+      capitalSpend(b, Math.round(startup * 0.5))
+      b.value = Math.round(startup * 0.6)
       if (type === 'hedge_fund') {
         // A seed investor and friends back a new fund with about $50M.
         b.scale = 2.5
@@ -1219,6 +1226,8 @@ export function changeSettings(s: GameState, id: string, set: BusinessSettings):
   if (set.ownerPay !== undefined && set.ownerPay !== b.ownerPay && (set.ownerPay < 0 || set.ownerPay > maxOwnerPay(b))) return null
   // You're paid by the parent, not its divisions.
   if (b.parentId && set.ownerPay) return null
+  // The brand sets a franchisee's prices and runs its ads.
+  if (isFranchisee(b) && ((set.price && set.price !== b.price) || (set.marketing && set.marketing !== b.marketing))) return null
   return {
     text: '',
     apply: (st) => Object.assign(biz(st, id)!, set),
@@ -1281,6 +1290,7 @@ export function expand(s: GameState, id: string, count = 1, region?: string): Ou
       capitalSpend(x, cost)
       buildOut(st, x, cost, n)
       x.locations += n
+      noteOpened(x, n)
       if (region) openIn(x, region, n)
       syncRegions(st, x)
     },
@@ -1304,6 +1314,7 @@ function autoExpand(s: GameState, b: Business) {
   capitalSpend(b, cost * n)
   buildOut(s, b, cost * n, n)
   b.locations += n
+  noteOpened(b, n)
   addLog(s, `${ceo.name}, your CEO at ${b.name}, opened ${n === 1 ? 'a new location' : `${n.toLocaleString('en-US')} new locations`}.`, 'good')
 }
 
@@ -1492,7 +1503,8 @@ export function businessTick(s: GameState, rng: Rng, paid?: { salary: Record<str
       officeLift(s, b) *
       divisionLift(s, b) *
       sponsorLift(s, b) *
-      f1Lift(s, b)
+      f1Lift(s, b) *
+      shopLift(b)
     if (race) revenue = race.revenue
     else if (media) revenue = Math.round(revenue * industryRevenue(s, b, rng) * hqRevenue(s, b))
     else if (!fund) revenue = Math.round(revenue * lift * (def.kind === 'pe' ? 1 : industryRevenue(s, b, rng)))
@@ -1516,6 +1528,7 @@ export function businessTick(s: GameState, rng: Rng, paid?: { salary: Record<str
     }
     if (race) Object.assign(lines, { cogs: race.car, wages: race.people, rent: race.facility, marketing: race.marketing + sponsorCost(s, b), royalties: 0 })
     if (!race) opsCosts(b, lines)
+    if (!race) shopCosts(s, b, rng, lines)
     // Your own bank lends to your companies a point cheaper.
     if (lines.interest && b.type !== 'bank' && bankDiscount(s)) {
       lines.interest = Math.round(lines.interest * 0.875)
@@ -1596,6 +1609,7 @@ export function businessTick(s: GameState, rng: Rng, paid?: { salary: Record<str
     hqTick(s, b, rng)
     fraudTick(s, b, rng)
     if (!race) ownerIncome += opsTick(s, b, rng)
+    shopTick(s, b, rng)
     // Partnerships pay their partners at year end.
     if (isPractice(b) && s.businesses.includes(b)) ownerIncome += practiceYearEnd(s, b, rng)
     if (paid && ownerIncome !== before) paid.payouts[b.name] = (paid.payouts[b.name] ?? 0) + ownerIncome - before

@@ -3,11 +3,6 @@ import type { Island } from '../game/estates'
 import {
   MUSEUM,
   PLOTS,
-  RACE_FEE,
-  canCharter,
-  canRace,
-  canShow,
-  charterEstimate,
   festivalCost,
   festivalCrowd,
   festivalProblem,
@@ -18,47 +13,10 @@ import {
   plotAcres,
   plotPrice,
   plotProblem,
-  raceOdds,
 } from '../game/toys'
-import type { LuxuryItem } from '../game/types'
 import { compact, pct, type ScreenProps } from './format'
 import { Btn, ConfirmBtn, Dice } from './ui'
 import { nameCtx, nameIdea } from '../game/nameIdeas'
-
-/** Ways a car, boat or plane can earn its keep. */
-export function ItemEarners(props: ScreenProps & { i: LuxuryItem }) {
-  const { game, i } = props
-  const adult = game.character.age >= 18
-  return (
-    <>
-      {canCharter(i) && (
-        <Btn {...props} action={{ type: 'set_charter', itemId: i.id, on: !i.charter }} disabled={!adult} title={`About ${compact(charterEstimate(game, i))} a year, with extra wear`}>
-          {i.charter ? 'Stop chartering' : 'Charter it out'}
-        </Btn>
-      )}
-      {canRace(i) && (
-        <Btn
-          {...props}
-          action={{ type: 'race_car', itemId: i.id, mode: 'race' }}
-          disabled={!adult || game.money < RACE_FEE.race}
-          title={`${pct(raceOdds(game, i, 'race'))} to win · ${compact(RACE_FEE.race)} entry`}
-        >
-          Race it
-        </Btn>
-      )}
-      {canShow(i) && (
-        <Btn
-          {...props}
-          action={{ type: 'race_car', itemId: i.id, mode: 'show' }}
-          disabled={!adult || game.money < RACE_FEE.show}
-          title={`${pct(raceOdds(game, i, 'show'))} to win Best in Show · ${compact(RACE_FEE.show)} entry`}
-        >
-          Enter a car show
-        </Btn>
-      )}
-    </>
-  )
-}
 
 export function MuseumPanel(props: ScreenProps) {
   const { game } = props

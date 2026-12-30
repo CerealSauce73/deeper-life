@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { accepted, aidAt, gradRate, kidCollegeTick, kidOdds, oddsAt, programProblem, seasonOf, tierOfSchool } from './admissions'
+import { accepted, aidAt, gradRate, infoOf, kidCollegeTick, kidOdds, kidPlanProblem, oddsAt, programProblem, seasonOf, stickerFor, tierOfSchool } from './admissions'
+import { collegeBill } from './family'
 import { newGradLife } from './gradschool'
 import { athleteTick } from './athlete'
 import { fullName, sameSchool, schoolInfo } from './collegedata'
@@ -151,6 +152,27 @@ describe('kids applying to college', () => {
     k.age = 18
     kidCollegeTick(s, new Rng(5))
     expect(k.college).toBeTruthy()
+  })
+
+  it('paying for college charges the real price of the school they got into', () => {
+    const s = newGame({ seed: 8, firstName: 'Pat', gender: 'male' })
+    s.character.age = 45
+    s.money = 2_000_000
+    s.family.push({ id: 'kid2', firstName: 'Lee', lastName: 'X', gender: 'male', age: 18, alive: true, relation: 'child', closeness: 80, college: 'Yale University' })
+    const k = s.family.find((r) => r.id === 'kid2')!
+    const bill = collegeBill(s, k)!
+    expect(bill).toBe(Math.round((stickerFor(s, infoOf('Yale University')) * 4) / 1000) * 1000)
+    const after = act(s, { type: 'kid_college', personId: 'kid2' })
+    expect(after.money).toBe(s.money - bill)
+    expect(collegeBill(after, after.family.find((r) => r.id === 'kid2')!)).toBeNull()
+    k.college = 'Springfield Community College'
+    expect(collegeBill(s, k)).toBe(8_000)
+    s.youth = { kids: [{ personId: 'kid3', y: { college: { name: 'Duke', tier: 'blue', strength: 80 } } }] } as unknown as GameState['youth']
+    s.family.push({ id: 'kid3', firstName: 'Ash', lastName: 'X', gender: 'male', age: 16, alive: true, relation: 'child', closeness: 80, kid: { school: 'public', grades: 80, allowance: 0, spoiled: 20, hobbies: [] } })
+    expect(kidPlanProblem(s, 'kid3')).toMatch(/^Committed to/)
+    const k3 = s.family.find((r) => r.id === 'kid3')!
+    k3.age = 18
+    expect(collegeBill(s, k3)).toBeNull()
   })
 })
 

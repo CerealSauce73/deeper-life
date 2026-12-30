@@ -296,7 +296,9 @@ export function AdmissionsCard(props: ScreenProps) {
 export function KidCollegeRow(props: ScreenProps & { c: Relative }) {
   const { game, run, locked, c } = props
   const [gift, setGift] = useState(GIFTS[1])
-  if (kidPlanProblem(game, c.id)) return null
+  const why = kidPlanProblem(game, c.id)
+  if (why?.startsWith('Committed')) return <p className="muted small">{why} No applications needed.</p>
+  if (why) return null
   const plan = c.collegePlan ?? {}
   const catalog = catalogFor(game)
   return (

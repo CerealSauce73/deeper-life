@@ -78,9 +78,14 @@ export function ChiefOfStaff(props: ScreenProps) {
                 {fmtMoney(t.wage)}/yr · skill {t.skill[0]}-{t.skill[1]} · {t.missions} errands a year
               </p>
               {mine ? (
-                <p className="small">
-                  Skill <strong>{c.skill}/100</strong> · {missionsLeft(game)} errand{missionsLeft(game) === 1 ? '' : 's'} left this year
-                </p>
+                <>
+                  <p className="small">
+                    Skill <strong>{c.skill}/100</strong> · {missionsLeft(game)} errand{missionsLeft(game) === 1 ? '' : 's'} left this year
+                  </p>
+                  <Btn {...props} action={{ type: 'fire_staff', role: 'chief_of_staff' }}>
+                    Let {game.lifestyle.staff.chief_of_staff} go
+                  </Btn>
+                </>
               ) : (
                 <Btn {...props} action={{ type: 'hire_chief', tier }} disabled={!adult} primary={!c}>
                   {c ? 'Replace with this level' : 'Hire'}
@@ -154,21 +159,15 @@ function Deals(props: ScreenProps) {
             </li>
           )
         })}
-        {homes.map((h) => (
-          <li key={h.id}>
-            <div>
-              <strong>{h.property.label ?? STYLES[h.property.style ?? 'ranch'].name}</strong>
-              <span className="muted small">
-                {' '}
-                · {h.property.address}, {CITIES[h.property.city ?? '']?.label ?? ''} · {fmtMoney(h.price)}
-              </span>
+        {homes.length > 0 && (
+          <li>
+            <div className="small">
+              Off-market home{homes.length > 1 ? 's' : ''} found:{' '}
+              {homes.map((h) => `${h.property.address}, ${CITIES[h.property.city ?? '']?.label ?? ''} (${fmtMoney(h.price)})`).join('; ')}.{' '}
+              <span className="muted">Buy {homes.length > 1 ? 'them' : 'it'} in Real estate, under listings, with cash, a loan or an LLC.</span>
             </div>
-            <Btn {...props} action={{ type: 'buy_property', listingId: h.id, financing: 'cash' }} disabled={game.money < h.price} title={game.money < h.price ? 'Not enough cash (finance it from Real estate)' : undefined} primary>
-              Buy for cash
-            </Btn>
-            <span className="muted small"> Also in Real estate, under listings, to buy with a loan or an LLC.</span>
           </li>
-        ))}
+        )}
       </ul>
     </>
   )

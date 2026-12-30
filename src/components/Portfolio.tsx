@@ -4,7 +4,6 @@ import { BONDS, bondValue, bondsValue } from '../game/securities'
 import { portfolioValue, stockOf } from '../game/stocks'
 import { STRATEGIES } from '../game/team'
 import { holdings } from '../game/portfolio'
-import { PrivateBank } from './Bank'
 import { compact, pct } from './format'
 import type { PanelProps } from './Panels'
 
@@ -261,7 +260,12 @@ export function PortfolioPanel(props: PanelProps) {
           </tbody>
         </table>
       )}
-      <PrivateBank {...props} />
+      <p className="muted small">
+        Your credit score and the private bank that lends against these are on Money › Family office.{' '}
+        <button className="link-button" onClick={() => props.goTo?.('familyoffice')}>
+          Open it
+        </button>
+      </p>
       {openBusiness && (
         <div className="button-wrap">
           <span className="muted small">
@@ -273,8 +277,8 @@ export function PortfolioPanel(props: PanelProps) {
           <button className="btn small" onClick={() => openBusiness('angel')}>
             Startups and funds
           </button>
-          <button className="btn small" onClick={() => openBusiness('team')}>
-            Advisor and team
+          <button className="btn small" onClick={() => props.goTo?.('familyoffice')}>
+            Wealth manager
           </button>
         </div>
       )}

@@ -100,11 +100,16 @@ export function ActionButton({
 export function ActivitiesPanel(props: PanelProps) {
   const { game } = props
   const age = game.character.age
+  const stage = game.education.stage
+  const classesShown = !!game.classes && (stage === 'elementary' || stage === 'middle' || stage === 'high')
   // What you can't do yet is grayed out with the age it opens up; what you've outgrown is hidden.
   return (
     <>
       <div className="button-wrap">
-        {ACTIVITIES.filter((a) => a.maxAge === undefined || age <= a.maxAge).map((a) => {
+        {ACTIVITIES.filter((a) => a.maxAge === undefined || age <= a.maxAge)
+          // In grade school you study class by class on the School tab.
+          .filter((a) => a.id !== 'study' || !classesShown)
+          .map((a) => {
           const tooYoung = age < a.minAge
           const tooOld = a.maxAge !== undefined && age > a.maxAge
           const ages = a.maxAge !== undefined ? `ages ${a.minAge}-${a.maxAge}` : `age ${a.minAge}+`
@@ -119,6 +124,9 @@ export function ActivitiesPanel(props: PanelProps) {
             />
           )
         })}
+        {age >= 10 && !estatesOf(game).golf.some((c) => !c.yearsLeft) && (
+          <ActionButton {...props} action={{ type: 'play_golf' }} label="Play a round of golf ($500)" disabled={game.money < 500} title="Rounds at a course you own are on Business › Golf." />
+        )}
       </div>
       {age >= 18 && (
         <div className="panel-grid three">
@@ -250,7 +258,8 @@ export function SchoolPanel(props: PanelProps) {
               </span>
             </h4>
             <div className="button-wrap">
-              {(Object.keys(CLUBS) as Club[]).map((c) => {
+              {/* Chess is played for real from Sports team below (rated games, tournaments); the old club only stays for members. */}
+              {(Object.keys(CLUBS) as Club[]).filter((c) => c !== 'chess' || ed.clubs?.includes(c)).map((c) => {
                 const member = ed.clubs?.includes(c)
                 const why = member ? null : clubProblem(game, c)
                 return member ? (
@@ -738,7 +747,7 @@ export function PeoplePanel(props: PanelProps) {
     <div className="people-panel">
       <div className="button-wrap">
         <ActionButton {...props} action={{ type: 'make_friend' }} label={age < 5 ? 'Make a friend (age 5+)' : 'Go meet people'} disabled={age < 5} />
-        <ActionButton {...props} action={{ type: 'find_date' }} label={age < 15 ? 'Find a date (age 15+)' : 'Find a date'} disabled={age < 15 || !!spouseOrPartner(game)} />
+        {age < 18 && <ActionButton {...props} action={{ type: 'find_date' }} label={age < 15 ? 'Find a date (age 15+)' : 'Find a date'} disabled={age < 15 || !!spouseOrPartner(game)} />}
       </div>
       {age >= 12 && <LoveLife {...props} />}
       {GROUPS.map((g) => {

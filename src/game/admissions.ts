@@ -965,6 +965,8 @@ export function kidPlanProblem(s: GameState, id: string): string | null {
   if (!c) return 'Not your kid.'
   if (c.age < 14 || c.age > 17) return 'For kids in high school.'
   if (c.kid?.custody === 'ex') return 'They live with your ex.'
+  const recruit = s.youth?.kids.find((k) => k.personId === id)?.y.college
+  if (recruit) return `Committed to ${fullName(recruit.name)} to play.`
   return null
 }
 

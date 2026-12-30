@@ -419,7 +419,7 @@ export function cheapestIsland(s: GameState, region: RegionId, size: IslandSize)
 
 export function islandSearchProblem(s: GameState, region: RegionId, size: IslandSize, budget: number): string | null {
   const pro = s.pros.broker
-  if (!pro) return 'Hire a real estate advisor first (Business > Team & credit)'
+  if (!pro) return 'Hire a real estate advisor first (Business > Team & boards)'
   if (s.character.age < 21) return 'You need to be 21'
   const fee = SEARCH_FEE[pro.tier]
   if (s.money < fee) return `The search costs ${fmtMoney(fee)}`

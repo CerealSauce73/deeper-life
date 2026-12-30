@@ -244,10 +244,21 @@ export function TaxesPanel(props: ScreenProps & { goTo?: (tab: string) => void }
       </div>
       <div className="info-card span-2">
         <h4>Estate planning</h4>
-        <p className="muted small">Your will, family trust and estate plan are with your family, on People → Family.</p>
-        <button className="btn small" onClick={() => props.goTo?.('family')}>
-          Open Family
-        </button>
+        {props.game.dynasty?.office ? (
+          <>
+            <p className="muted small">Your family office runs your will, trusts and estate plan, on Money → Family office.</p>
+            <button className="btn small" onClick={() => props.goTo?.('familyoffice')}>
+              Open Family office
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="muted small">Your will, family trust and estate plan are with your family, on People → Family.</p>
+            <button className="btn small" onClick={() => props.goTo?.('family')}>
+              Open Family
+            </button>
+          </>
+        )}
       </div>
     </div>
   )

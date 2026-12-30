@@ -835,7 +835,7 @@ function OfficeSpace(props: Props) {
         <p className="small">
           Takes {w.relief} points of strain off running your companies · prestige {w.prestige}/10
         </p>
-        {w.kind !== 'none' && (
+        {(w.kind === 'lease' || w.kind === 'owned') && (
           <div className="button-wrap">
             <Btn {...props} action={{ type: 'set_office', office: null }} disabled={game.money < leavingCost(game)}>
               Leave this office{leavingCost(game) ? ` (${fmtMoney(leavingCost(game))})` : ''}
@@ -1229,20 +1229,7 @@ function BestMarkets(props: Props & { onBrowse: (cityId: string) => void }) {
           Cities differ a lot for rentals. Cheaper cities in the Midwest and South rent for much more against the price, while pricey coastal cities earn little in rent but climb faster. Property
           taxes swing by state, a few cities control rents, and shrinking cities struggle to fill units. An advisor ranks every city for you.
         </p>
-        <div className="button-wrap">
-          {(['standard', 'elite'] as const).map((tier) => (
-            <Btn
-              key={tier}
-              {...props}
-              action={{ type: 'hire_pro', role: 'broker', tier }}
-              disabled={game.character.age < 18 || game.money < PROS.broker.tiers[tier].fee}
-              title={game.money < PROS.broker.tiers[tier].fee ? 'You need a year of their fee in the bank.' : undefined}
-              primary={tier === 'standard'}
-            >
-              {PROS.broker.tiers[tier].label} ({fmtMoney(PROS.broker.tiers[tier].fee)}/yr)
-            </Btn>
-          ))}
-        </div>
+        <p className="small">Hire one on Business › Team & boards. Once you have one, the rankings show up here.</p>
         <p className="muted small">
           {PROS.broker.tiers.standard.label}: {PROS.broker.tiers.standard.perk}
           <br />

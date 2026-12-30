@@ -21,7 +21,7 @@ import {
   officeTrustee,
 } from '../game/heirs'
 import type { ExecRole } from '../game/types'
-import { ALLOWANCES, KID_SCHOOLS, kidLife, supportOf, type KidSchool } from '../game/family'
+import { ALLOWANCES, KID_SCHOOLS, collegeBill, kidLife, supportOf, type KidSchool } from '../game/family'
 import { BUCKET, HOMES, MATCH_LIMIT, PENALTY_AGE, SAVE_RATES, SS_EARLY, SS_FULL, SS_LATE, benefitAt, retirementOf, type HomeChoice } from '../game/retirement'
 import { TRAITS } from '../game/social'
 import { CARE_HOME_COST, type Care } from '../game/bonds'
@@ -90,9 +90,9 @@ export function FamilyPanel(props: PanelProps) {
               {c.firstName}, {c.age}
               {c.college ? <span className="muted"> · {c.college}</span> : null}
             </span>
-            {c.age <= 22 && !game.flags[`college_paid_${c.id}`] && (
-              <Btn {...props} action={{ type: 'kid_college', personId: c.id }} disabled={game.money < 120_000}>
-                Pay for college ($120,000)
+            {collegeBill(game, c) !== null && (
+              <Btn {...props} action={{ type: 'kid_college', personId: c.id }} disabled={game.money < collegeBill(game, c)!}>
+                Pay for college ({fmtMoney(collegeBill(game, c)!)})
               </Btn>
             )}
           </div>
@@ -181,9 +181,9 @@ export function FamilyPanel(props: PanelProps) {
                       Ground them
                     </Btn>
                   )}
-                  {c.age >= 17 && !game.flags[`college_paid_${c.id}`] && (
-                    <Btn {...props} action={{ type: 'kid_college', personId: c.id }} disabled={game.money < 120_000}>
-                      Pay for college ($120,000)
+                  {collegeBill(game, c) !== null && (
+                    <Btn {...props} action={{ type: 'kid_college', personId: c.id }} disabled={game.money < collegeBill(game, c)!}>
+                      Pay for college ({fmtMoney(collegeBill(game, c)!)})
                     </Btn>
                   )}
                 </div>
@@ -552,7 +552,7 @@ function Dynasty(props: PanelProps) {
           disabled={props.locked || (!d.prenupPolicy && !game.pros.estate)}
           onChange={(e) => props.run({ type: 'family_prenups', on: e.target.checked })}
         />
-        Family policy: every heir signs a prenup before marrying, drafted by your estate attorney{game.pros.estate ? '' : ' (hire one first, under Team & credit, in the Empire tab)'}. Protects the
+        Family policy: every heir signs a prenup before marrying, drafted by your estate attorney{game.pros.estate ? '' : ' (hire one first, under Team & boards, in the Empire tab)'}. Protects the
         family's shares and trusts in a divorce; some heirs resent it.
       </label>
     </div>
